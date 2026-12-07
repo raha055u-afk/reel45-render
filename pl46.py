@@ -815,7 +815,7 @@ def build_map():
     map_material_fix()
     mp = empty('MAP')
     for o in objs:
-        if o.type == 'MESH' and not o.name.startswith('pPlane'): o.hide_render = True
+        if o.type == 'MESH' and (o.name.startswith('arrow') or o.name.startswith('polySurface')): o.hide_render = True
         if o.parent is None: o.parent = mp
     return mp, objs
 
