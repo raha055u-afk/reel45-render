@@ -1290,16 +1290,16 @@ def shot_S19():
 
 
 def shot_S20():
-    """finale: golden wide, train passes and recedes - 'yeh khud chalti hai'"""
-    real_setup(sun_az=170, sun_el=7, mist=0.6, sun_strength=4.0)
+    """finale: golden drone side angle, train sweeps past across the fields, camera rises to aerial"""
+    real_setup(sun_az=170, sun_el=7, mist=0.4, sun_strength=4.0)
     env_real(-1600, 1200, trees=280)
     tr, cars = build_rake()
     headlights(cars[0], 300)
-    train_motion(tr, 70, 42.0)
-    cam, tg = camera((-28, -13, 2.2), (30, 0, 2.5), 24)
-    key(cam, 'location', 1, Vector((-28, -13, 2.2))); key(cam, 'location', L(2110), Vector((-40, -22, 6.0)))
-    key(cam, 'location', N, Vector((-75, -48, 30.0)))
-    key(tg, 'location', 1, Vector((25, 0, 2.5))); key(tg, 'location', L(2110), Vector((-60, 0, 2.5))); key(tg, 'location', N, Vector((-230, 0, 0)))
+    train_motion(tr, 60, 42.0)
+    cam, tg = camera((-24, -30, 8), (5, 0, 1), 30)
+    key(cam, 'location', 1, Vector((-24, -30, 8))); key(cam, 'location', L(2110), Vector((-48, -38, 13)))
+    key(cam, 'location', N, Vector((-110, -70, 38)))
+    key(tg, 'location', 1, Vector((5, 0, 1))); key(tg, 'location', L(2110), Vector((-50, 0, 1))); key(tg, 'location', N, Vector((-170, 0, 0)))
     ease(cam); ease(tg)
 
 
