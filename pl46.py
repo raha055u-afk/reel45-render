@@ -582,10 +582,13 @@ def real_setup(sun_az=200, sun_el=10, mist=0.55, hdri_strength=0.7, sun_strength
 
 
 # ------------------------------------------------------------------ X-RAY studio
+XFLOOR_R = 0.32
+
+
 def xray_setup(floor_col=(0.045, 0.065, 0.10), glare=0.55, cx=0.0, size=2400):
     world_color((0.008, 0.012, 0.02), 1.0)
     b = NB('xfloor'); p = b.n('ShaderNodeBsdfPrincipled')
-    p.inputs['Base Color'].default_value = (*floor_col, 1); p.inputs['Roughness'].default_value = 0.32; p.inputs['Specular IOR Level'].default_value = 0.6
+    p.inputs['Base Color'].default_value = (*floor_col, 1); p.inputs['Roughness'].default_value = XFLOOR_R; p.inputs['Specular IOR Level'].default_value = 0.6
     # radial falloff to dark
     tc = b.n('ShaderNodeTexCoord'); g = b.n('ShaderNodeTexGradient', gradient_type='SPHERICAL')
     mp = b.n('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1 / 500, 1 / 220, 1); mp.inputs['Location'].default_value = (0, 0, 0)
@@ -639,6 +642,10 @@ def motor_lights(cars, ks, energy=900, col=(1.0, 0.55, 0.15), parent=None):
     return out
 
 
+MOTOR_EM = 22.0
+POOL_E = 900
+
+
 def motors(cars, ks, parent, col=(1.0, 0.55, 0.15), size=1.0):
     """glowing traction motor capsules (2 per bogie) under powered cars; emission via obj prop 'pw'/'rg'"""
     b = NB('motor'); e = b.n('ShaderNodeEmission')
@@ -647,7 +654,7 @@ def motors(cars, ks, parent, col=(1.0, 0.55, 0.15), size=1.0):
     mx = b.n('ShaderNodeMix', data_type='RGBA'); mx.inputs[6].default_value = (*col, 1); mx.inputs[7].default_value = (0.2, 1.0, 0.45, 1)
     b.l(a2.outputs['Fac'], mx.inputs['Factor'])
     su = b.n('ShaderNodeMath', operation='ADD'); b.l(a1.outputs['Fac'], su.inputs[0]); b.l(a2.outputs['Fac'], su.inputs[1])
-    ms = b.n('ShaderNodeMath', operation='MULTIPLY'); ms.inputs[1].default_value = 22.0; b.l(su.outputs[0], ms.inputs[0])
+    ms = b.n('ShaderNodeMath', operation='MULTIPLY'); ms.inputs[1].default_value = MOTOR_EM; b.l(su.outputs[0], ms.inputs[0])
     b.l(mx.outputs[2], e.inputs['Color']); b.l(ms.outputs[0], e.inputs['Strength']); b.l(e.outputs[0], b.out.inputs[0])
     out = {}
     for k in ks:
@@ -942,7 +949,7 @@ def set_pw(cars, mt, pools, k, f, v, prop='pw'):
     for o in mt.get(k, []): keyp(o, prop, f, v)
     for kk, l in pools:
         if kk == k:
-            l.energy = 900 * v; l.keyframe_insert('energy', frame=f)
+            l.energy = POOL_E * v; l.keyframe_insert('energy', frame=f)
             if prop == 'rg': l.color = (0.2, 1.0, 0.45); l.keyframe_insert('color', frame=f)
 
 
@@ -984,17 +991,21 @@ def shot_S08():
 
 def shot_S09():
     """x-ray: 8 of 16 coaches light up amber one by one"""
+    global MOTOR_EM, POOL_E, XFLOOR_R
+    MOTOR_EM, POOL_E, XFLOOR_R = 70.0, 3000, 0.55
     tr, cars, ks, mt, pools = xray_rake()
     for i, k in enumerate(ks):
         set_pw(cars, mt, pools, k, 1, 0.0); set_pw(cars, mt, pools, k, L(931) + i * 4, 0.0); set_pw(cars, mt, pools, k, L(931) + i * 4 + 5, 1.0)
-    cam, tg = camera((-14, -10, 7.5), (60, 0, 0), 20)
-    key(cam, 'location', 1, Vector((-14, -10, 7.5))); key(cam, 'location', N, Vector((-10, -13, 11)))
-    key(tg, 'location', 1, Vector((55, 0, 0))); key(tg, 'location', N, Vector((90, 0, 0)))
+    cam, tg = camera((-24, -26, 18), (45, 0, 0), 32)
+    key(cam, 'location', 1, Vector((-24, -26, 18))); key(cam, 'location', N, Vector((-14, -30, 22)))
+    key(tg, 'location', 1, Vector((45, 0, 0))); key(tg, 'location', N, Vector((70, 0, 0)))
     ease(cam); ease(tg)
 
 
 def shot_S10():
     """x-ray close: a motor coach's two bogies, 4 glowing motors -> pull back -> chevrons stream forward"""
+    global MOTOR_EM, POOL_E, XFLOOR_R
+    MOTOR_EM, POOL_E, XFLOOR_R = 50.0, 2200, 0.5
     tr, cars, ks, mt, pools = xray_rake()
     for k in ks: set_pw(cars, mt, pools, k, 1, 1.0)
     k = 3; b0, b1 = bogie_x(k); cx = (b0 + b1) / 2
@@ -1005,9 +1016,9 @@ def shot_S10():
         flow(c, 9.0, 1, N, -1)
     cam, tg = camera((cx - 6, -9, 1.2), (cx, 0, 0.6), 24)
     key(cam, 'location', 1, Vector((cx - 7, -8.5, 1.0))); key(cam, 'location', L(1010), Vector((cx - 2, -9.5, 1.3)))
-    key(cam, 'location', L(1030), Vector((cx - 30, -40, 14))); key(cam, 'location', N, Vector((cx - 70, -95, 36)))
+    key(cam, 'location', L(1030), Vector((cx - 16, -22, 7))); key(cam, 'location', N, Vector((cx - 34, -42, 15)))
     key(tg, 'location', 1, Vector((cx - 2, 0, 0.6))); key(tg, 'location', L(1010), Vector((cx + 2, 0, 0.6)))
-    key(tg, 'location', L(1030), Vector((cx + 20, 0, 0.5))); key(tg, 'location', N, Vector((cx + 60, 0, 0)))
+    key(tg, 'location', L(1030), Vector((cx + 14, 0, 0.5))); key(tg, 'location', N, Vector((cx + 40, 0, 0)))
     ease(cam); ease(tg)
     for i, x in enumerate(bogie_x(k)):
         TRACK[f'bog{i}'] = empty(f'bog{i}', (x, 0, 0.6))
