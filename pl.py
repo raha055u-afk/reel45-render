@@ -269,7 +269,7 @@ def mat_sun(strength=6.0):
     nb.l(em.outputs[0], nb.out.inputs[0]); return nb.m
 
 
-def mat_corona(strength=1.2, color=(1.0, 0.55, 0.18)):
+def mat_corona(strength=1.2, color=(1.0, 0.42, 0.08)):
     nb = NB('Corona')
     lw = nb.n('ShaderNodeLayerWeight', i_Blend=0.5)
     inv = nb.math('SUBTRACT', 1.0, lw.outputs['Facing'])
@@ -401,7 +401,7 @@ def norm(v): return Vector(v).normalized()
 # ------------------------------------------------------------------ shots
 def S01():
     world_stars(0.25)
-    sun = the_sun((0, 0, 0), 1.0, 1.6)
+    sun = the_sun((0, 0, 0), 1.0, 2.6)
     spin(sun, 4)
     cam, tg = camera((0, -2.6, 1.3), (0, 0, 0.9), 35)
     cam_path(cam, tg, [(1, (0.15, -2.7, 1.38), (0, 0, 0.95)), (N, (-0.05, -2.35, 1.25), (0, 0, 0.98))])
@@ -411,11 +411,12 @@ def S01():
     for fc in root.animation_data.action.fcurves:
         for kp in fc.keyframe_points: kp.interpolation = 'LINEAR'
     sun_lamp((0, 1, 0.05), 3.0)
-    compositor(True, False, 1.0, 0.0, 9)
-    bpy.context.scene.view_settings.exposure = -0.6
+    compositor(True, False, 0.9, 0.0, 9)
+    bpy.context.scene.view_settings.view_transform = 'Standard'; bpy.context.scene.view_settings.look = 'None'
+    bpy.context.scene.view_settings.exposure = -1.2
 
 
-LINE = [('mercury', 5, 0.30, -0.75), ('venus', 8.5, 0.55, 0.95), ('earth', 12.5, 0.58, -1.0), ('mars', 16, 0.40, 1.0),
+LINE = [('mercury', 4.2, 0.30, -0.55), ('venus', 7.5, 0.55, 0.85), ('earth', 11.5, 0.58, -1.0), ('mars', 15, 0.40, 1.0),
         ('jupiter', 23, 2.0, -2.6), ('saturn', 32, 1.6, 2.9), ('uranus', 41, 1.0, -1.8), ('neptune', 49, 0.95, 1.8)]
 
 
@@ -426,8 +427,8 @@ def S02():
         planet(nm, (x, y, 0.15 * math.sin(i * 1.7)), r, sundir=sd, spin_deg=25, rot0=40 * i)
     sun_lamp(sd, 5.0)
     s = the_sun((-28, -10, 7), 4.0, 8.0)
-    cam, tg = camera((0.1, 1.5, 0.55), (0, 40, 0), 30, shift=0.08)
-    cam_path(cam, tg, [(1, (0.0, 0.5, 0.9), (0.0, 30, 0.0)), (N, (0.0, 9.0, 0.6), (0.4, 45, -0.3))])
+    cam, tg = camera((0.1, 1.5, 0.55), (0, 40, 0), 26, shift=0.0)
+    cam_path(cam, tg, [(1, (0.0, 0.2, 0.55), (0.0, 30, 0.0)), (N, (0.0, 6.3, 0.45), (0.3, 45, -0.2))])
     compositor(True, True, 1.2)
 
 
@@ -518,7 +519,7 @@ def S12():   # lineup chart, ortho camera: 1 unit = 100 px
         root, body = planet(nm, (x, 0, z), rp / 100, sundir=sd, spin_deg=20, rot0=30 * i)
         if nm == 'saturn': root.rotation_euler = (math.radians(70), math.radians(18), 0)
     sun_lamp(sd, 4.5)
-    cam, tg = camera((0, -50, 0), (0, 0, 0), ortho=19.2)
+    cam, tg = camera((0, -50, 0), (0, 0, 0), ortho=10.8)
     compositor(True, False, 1.0)
 
 
