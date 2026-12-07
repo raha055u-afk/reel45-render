@@ -791,6 +791,7 @@ def map_material_fix():
         if not m.use_nodes: continue
         nt = m.node_tree; p = nt.nodes.get('Principled BSDF'); t = next((n for n in nt.nodes if n.type == 'TEX_IMAGE'), None)
         if not p or not t: continue
+        t.interpolation = 'Cubic'
         sep = nt.nodes.new('ShaderNodeSeparateColor'); nt.links.new(t.outputs[0], sep.inputs[0])
         d = nt.nodes.new('ShaderNodeMath'); d.operation = 'SUBTRACT'; nt.links.new(sep.outputs[2], d.inputs[0]); nt.links.new(sep.outputs[0], d.inputs[1])
         sea = nt.nodes.new('ShaderNodeMapRange'); sea.inputs['From Min'].default_value = 0.05; sea.inputs['From Max'].default_value = 0.2
@@ -870,8 +871,8 @@ def shot_S05():
     rt.data.bevel_factor_end = 1.0; rt.data.keyframe_insert('bevel_factor_end', frame=L(450))
     cx, cy = (kx + nx) / 2, (ky + ny) / 2
     cam, tg = camera((cx - 0.8, cy - 9.0, z + 11.0), (cx, cy + 0.6, z), 35)
-    key(cam, 'location', 1, Vector((cx - 0.8, cy - 9.0, z + 11.0))); key(cam, 'location', L(420), Vector((cx - 0.3, cy - 3.4, z + 3.6)))
-    key(cam, 'location', N, Vector((cx - 0.15, cy - 2.9, z + 3.0)))
+    key(cam, 'location', 1, Vector((cx - 0.8, cy - 9.0, z + 11.0))); key(cam, 'location', L(420), Vector((cx - 0.3, cy - 4.0, z + 4.3)))
+    key(cam, 'location', N, Vector((cx - 0.15, cy - 3.5, z + 3.7)))
     key(tg, 'location', 1, Vector((cx, cy + 1.2, z))); key(tg, 'location', N, Vector((cx, cy + 0.05, z)))
     ease(cam); ease(tg)
 
@@ -952,10 +953,10 @@ def shot_S08():
     bpy.ops.object.select_all(action='DESELECT'); loco.select_set(True); bpy.context.view_layer.objects.active = loco
     bpy.ops.object.transform_apply(rotation=True); loco.location = (-11.0, 0, 0)
     b = NB('lghost'); e = b.n('ShaderNodeEmission'); e.inputs['Color'].default_value = (1.0, 0.55, 0.15, 1)
-    tp = b.n('ShaderNodeBsdfTransparent'); mx = b.n('ShaderNodeMixShader'); fr = b.n('ShaderNodeLayerWeight'); fr.inputs[0].default_value = 0.35
+    tp = b.n('ShaderNodeBsdfTransparent'); mx = b.n('ShaderNodeMixShader'); fr = b.n('ShaderNodeLayerWeight'); fr.inputs[0].default_value = 0.55
     vv = b.n('ShaderNodeValue'); vv.outputs[0].default_value = 1.0
     ms = b.n('ShaderNodeMath', operation='MULTIPLY'); b.l(fr.outputs['Facing'], ms.inputs[0]); b.l(vv.outputs[0], ms.inputs[1])
-    e.inputs['Strength'].default_value = 6.0
+    e.inputs['Strength'].default_value = 2.2
     b.l(ms.outputs[0], mx.inputs[0]); b.l(tp.outputs[0], mx.inputs[1]); b.l(e.outputs[0], mx.inputs[2]); b.l(mx.outputs[0], b.out.inputs[0])
     assign(loco, b.m)
     vv.outputs[0].default_value = 1.0; vv.outputs[0].keyframe_insert('default_value', frame=L(831))
@@ -974,8 +975,8 @@ def shot_S08():
         p.scale = (0.01, 0.01, 0.01); p.keyframe_insert('scale', frame=L(872 + i * 3))
         ease(p); packs.append(p)
         set_pw(cars, mt, pools, k, L(860 + i * 3), 0.0); set_pw(cars, mt, pools, k, L(872 + i * 3), 1.0)
-    cam, tg = camera((-60, -48, 22), (20, 0, 1), 28)
-    key(cam, 'location', 1, Vector((-60, -48, 22))); key(cam, 'location', L(845), Vector((-42, -40, 18)))
+    cam, tg = camera((-36, -27, 12), (20, 0, 1), 30)
+    key(cam, 'location', 1, Vector((-36, -27, 12))); key(cam, 'location', L(845), Vector((-27, -25, 10)))
     key(cam, 'location', N, Vector((60, -110, 52)))
     key(tg, 'location', 1, Vector((-8, 0, 1))); key(tg, 'location', L(845), Vector((-6, 0, 1))); key(tg, 'location', N, Vector((150, 0, 0)))
     ease(cam); ease(tg)
