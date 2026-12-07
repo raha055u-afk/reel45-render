@@ -427,8 +427,13 @@ def S02():
         planet(nm, (x, y, 0.15 * math.sin(i * 1.7)), r, sundir=sd, spin_deg=25, rot0=40 * i)
     sun_lamp(sd, 5.0)
     s = the_sun((-28, -10, 7), 4.0, 8.0)
-    cam, tg = camera((0.1, 1.5, 0.55), (0, 40, 0), 26, shift=0.0)
-    cam_path(cam, tg, [(1, (0.0, 0.2, 0.55), (0.0, 30, 0.0)), (N, (0.0, 6.3, 0.45), (0.3, 45, -0.2))])
+    cam, tg = camera((0.0, -1.5, 0.3), (0, 40, 0), 24, shift=0.0)
+    cam_path(cam, tg, [(1, (0.05, -1.6, 0.32), (0.0, 30, 0.0)), (int(N * 0.5), (0.0, 8.6, 0.12), (-0.3, 38, 0.0)),
+                       (N, (-0.1, 18.4, 0.30), (-1.0, 45, -0.3))])
+    for ob in (cam, tg):
+        for fc in ob.animation_data.action.fcurves:
+            for kp in fc.keyframe_points: kp.interpolation = 'BEZIER'; kp.handle_left_type = kp.handle_right_type = 'AUTO_CLAMPED'
+    sc = bpy.context.scene; sc.render.use_motion_blur = True; sc.render.motion_blur_shutter = 0.5
     compositor(True, True, 1.2)
 
 
