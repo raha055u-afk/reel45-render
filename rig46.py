@@ -632,3 +632,86 @@ def shot_S18():
     for o in bpy.data.objects:
         if o.type == 'MESH' and (o.name.startswith('buffalo') or o.name in ('bf2', 'bf3')):
             buffalo_hide(o)
+
+
+_xray_mats_v1 = xray_mats
+def xray_mats():
+    """v2: ref x-ray = glossy black-glass body + thin white fresnel rim (the v2 vb_a body uses slot 'Material',
+    which v1 mapped to the solid emissive rim -> body glowed white)."""
+    d = _xray_mats_v1()
+    b0 = NB('x_shell2'); p0 = b0.n('ShaderNodeBsdfPrincipled')
+    p0.inputs['Base Color'].default_value = (0.012, 0.016, 0.026, 1); p0.inputs['Roughness'].default_value = 0.08
+    p0.inputs['Coat Weight'].default_value = 1.0; p0.inputs['Specular IOR Level'].default_value = 0.8
+    lw = b0.n('ShaderNodeLayerWeight'); lw.inputs[0].default_value = 0.08
+    rp = b0.n('ShaderNodeMath', operation='POWER'); rp.inputs[1].default_value = 3.0; b0.l(lw.outputs['Facing'], rp.inputs[0])
+    em = b0.n('ShaderNodeEmission'); em.inputs['Color'].default_value = (0.75, 0.86, 1.0, 1)
+    rs = b0.n('ShaderNodeMath', operation='MULTIPLY'); rs.inputs[1].default_value = 3.5; b0.l(rp.outputs[0], rs.inputs[0]); b0.l(rs.outputs[0], em.inputs['Strength'])
+    ad = b0.n('ShaderNodeAddShader'); b0.l(p0.outputs[0], ad.inputs[0]); b0.l(em.outputs[0], ad.inputs[1])
+    tp0 = b0.n('ShaderNodeBsdfTransparent'); lw2 = b0.n('ShaderNodeLayerWeight'); lw2.inputs[0].default_value = 0.45
+    mr0 = b0.n('ShaderNodeMapRange'); mr0.inputs['To Min'].default_value = XRAY_OPAC; mr0.inputs['To Max'].default_value = 1.0
+    b0.l(lw2.outputs['Facing'], mr0.inputs[0])
+    mx0 = b0.n('ShaderNodeMixShader'); b0.l(mr0.outputs[0], mx0.inputs[0]); b0.l(tp0.outputs[0], mx0.inputs[1]); b0.l(ad.outputs[0], mx0.inputs[2])
+    b0.l(mx0.outputs[0], b0.out.inputs[0])
+    for k_ in list(d):
+        if d[k_].name in ('x_shell', 'x_rim'): d[k_] = b0.m
+    d['Material_3'] = b0.m; d['Material_1'] = b0.m; d['Material_4'] = b0.m
+    return d
+
+
+def recam(keys, lens=None):
+    """replace the shot camera animation: keys = [(local_frame, cam_loc, tgt_loc), ...]; motion-skills: ONE move, ease-in-out"""
+    cam = bpy.context.scene.camera; tg = bpy.data.objects['Tgt']
+    for o in (cam, tg):
+        o.animation_data_clear()
+    for f, cl, tl in keys:
+        key(cam, 'location', f, Vector(cl)); key(tg, 'location', f, Vector(tl))
+    ease(cam); ease(tg)
+    if lens: cam.data.lens = lens
+
+
+def xray_rim(cx, length, y=-14, z=9, e=2600):
+    """long soft strip that draws the white top-edge rim seen in the ref x-ray shots"""
+    area('rimTop', (cx, y, z), (cx, 0, 3.2), length, e, (0.75, 0.85, 1.0), 'RECTANGLE', sy=1.2)
+
+
+_S09_v1, _S10_v1, _S15_v1, _S08_v1 = shot_S09, shot_S10, shot_S15, shot_S08
+def shot_S09():
+    _S09_v1()
+    # vertical-friendly: camera ahead of the nose, high, looking back down the rake -> train recedes up the frame
+    recam([(1, (-16, -12, 13), (60, 2, 0)), (N, (-11, -10.5, 11), (66, 2, 0))], lens=24)
+    xray_rim(100, 260)
+
+
+def shot_S10():
+    _S10_v1()
+    k = 3; b0, b1 = bogie_x(k); cx = (b0 + b1) / 2
+    recam([(1, (cx - 6.5, -7.5, 1.1), (cx - 1, 0, 0.7)), (L(1012), (cx - 4, -8.2, 1.4), (cx + 1.5, 0, 0.7)),
+           (N, (cx - 15, -17, 5.5), (cx + 22, 0, 0.6))], lens=24)
+    xray_rim(cx, 120, z=7)
+
+
+def shot_S15():
+    _S15_v1()
+    k = 3; s, e = car_span(k)
+    recam([(1, (s - 6, -15, 3.2), (s + 12, 0, 1.4)), (N, (s + 4, -17, 4.2), (s + 22, 0, 1.6))], lens=26)
+    xray_rim(s, 140, z=8)
+
+
+def shot_S08():
+    _S08_v1()
+    recam([(1, (-30, -20, 9), (-6, 0, 1.2)), (L(845), (-25, -18, 8), (-2, 0, 1.2)), (N, (-24, -26, 14), (60, 2, 0))], lens=26)
+    xray_rim(40, 200)
+
+
+_S11_v1 = shot_S11
+def shot_S11():
+    _S11_v1()
+    zroof = ZOFF + 0.79 * S; x = car_span(2)[0] + 8.0
+    p = bpy.data.objects.get('panto')
+    if p:
+        p.scale = (1.5, 1.5, p.scale[2])
+        bpy.context.view_layer.update()
+        bb = [p.matrix_world @ Vector(c) for c in p.bound_box]
+        print('PANTO_BB', [round(min(v[i] for v in bb), 2) for i in range(3)], [round(max(v[i] for v in bb), 2) for i in range(3)], 'zroof', round(zroof, 2), 'x', round(x, 2))
+    # hero framing: low on the roof, close, pantograph head + live wire against the sky
+    recam([(1, (x + 5.2, -2.9, zroof + 0.35), (x - 0.3, 0, zroof + 0.95)), (N, (x + 3.8, -2.4, zroof + 0.5), (x - 0.3, 0, zroof + 1.0))], lens=22)

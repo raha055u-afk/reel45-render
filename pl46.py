@@ -939,7 +939,7 @@ def xray_rake(cam_cx=200):
     ks = [k for k in range(NCARS) if k % 2 == 1]          # every second coach powered (8 of 16)
     mt = motors(cars, ks, tr)
     pools = motor_lights(cars, ks, parent=tr)
-    xray_overhead(TL / 2, TL + 60, 22, 70000)
+    xray_overhead(TL / 2, TL + 60, 22, 32000)
     area('rimL', (TL / 2, -40, 14), (TL / 2, 0, 1), 60, 6000, (0.6, 0.75, 1.0), 'RECTANGLE', sy=4)
     return tr, cars, ks, mt, pools
 
