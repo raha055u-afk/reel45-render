@@ -585,7 +585,7 @@ def grass_patch(name, cx, cy, sx, sy, count=40000, h=0.55, col=(0.78, 0.58, 0.28
     st.type = 'HAIR'; st.count = count; st.hair_length = h; st.use_advanced_hair = True
     st.material_slot = gm.m.name
     st.normal_factor = 1.0; st.factor_random = 0.35; st.brownian_factor = 0.0
-    st.child_type = 'INTERPOLATED'; st.rendered_child_count = 5; st.child_nbr = 1
+    st.child_type = 'INTERPOLATED'; st.rendered_child_count = 5; st.child_percent = 1
     st.child_radius = 0.06; st.clump_factor = 0.4; st.roughness_endpoint = 0.12; st.roughness_2 = 0.05
     st.root_radius = 1.0; st.tip_radius = 0.0; st.radius_scale = 0.004; st.display_step = 3; st.render_step = 3
     st.length_random = 0.45
