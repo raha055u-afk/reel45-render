@@ -1,0 +1,61 @@
+name: render50
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: 'JSON list of "SID:FR0:FR1"'
+        required: true
+      res:
+        default: '0.67'
+      spp:
+        default: '24'
+      tag:
+        default: 'v1'
+      envs:
+        default: ''
+jobs:
+  r:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        job: ${{ fromJSON(inputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: assets
+        run: |
+          mkdir -p assets && curl -sL -o /tmp/a.tar https://github.com/${{ github.repository }}/releases/download/assets50/assets50.tar
+          tar xf /tmp/a.tar -C assets && rm /tmp/a.tar && ls assets
+      - name: cache blender
+        id: cb
+        uses: actions/cache@v4
+        with:
+          path: /opt/blender
+          key: blender-4.2.9
+      - name: get blender
+        if: steps.cb.outputs.cache-hit != 'true'
+        run: |
+          curl -sL https://download.blender.org/release/Blender4.2/blender-4.2.9-linux-x64.tar.xz | sudo tar xJ -C /opt
+          sudo mv /opt/blender-4.2.9-linux-x64 /opt/blender && sudo chown -R $USER /opt/blender
+      - name: libs
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libegl1 libgl1-mesa-dri libglu1-mesa libxi6 libxrender1 libxxf86vm1 libsm6 libxkbcommon0 libx11-6 libxfixes3 > /dev/null
+          nproc; free -g
+      - name: render
+        run: |
+          IFS=: read SID FR0 FR1 <<< "${{ matrix.job }}"
+          echo "NAME=${SID}_${FR0}" >> $GITHUB_ENV
+          start=$(date +%s)
+          env ${{ inputs.envs }} ASSETS=$PWD/assets OUT=$PWD/out/$SID FR0=$FR0 FR1=$FR1 /opt/blender/blender -b --python pl50.py -- $SID anim ${{ inputs.res }} ${{ inputs.spp }} < /dev/null > render.log 2>&1 || true
+          grep -E "Error|Traceback" render.log | head -20 || true
+          find out -type f -size -5k -name "*.jpg" -delete
+          echo "frames $(ls out/$SID | wc -l) secs $(( $(date +%s)-start ))"
+          cp render.log out/log_${SID}_${FR0}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.tag }}_${{ env.NAME }}
+          path: out
+          retention-days: 3
