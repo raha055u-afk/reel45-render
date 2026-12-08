@@ -564,8 +564,8 @@ def shot_S01():
     """hook: snake rolls toward low camera (3/4 view), passes close"""
     forest(props=[DEFAULT_PROPS[0], DEFAULT_PROPS[1], DEFAULT_PROPS[2], ('fern_02', 'fern_02_d', (-0.9, 0.35, 0), (0, 0, 1.0), 0.8),
                   ('bark_debris_01', 'bark_debris_01_b', (-0.35, 0.2, 0.0), (0, 0, 0.4), 0.6)], sun_rot=(50, 0, 200))
-    sn = Snake(); cam = Cam(55, 5.0)
-    rt = RollTrack(lambda t: 0.30, x0=-0.66)
+    sn = Snake(); cam = Cam(85, 5.0)
+    rt = RollTrack(lambda t: 0.22, x0=-0.27)
     def upd(t):
         x = rt.x(t); th = rt.theta(t)
         P = pose_roll(x, th, hop=hop_of(th, 0.006)); sn.update(*P)
@@ -669,19 +669,19 @@ def shot_S04():
     def upd(t):
         global Z0
         Z0 = 0.021
-        w = ss(0.0, 1.6, t)
+        w = ss(0.4, 2.2, t)
         coil = place(pose_coil(0, 0, rot=0.6 + 0.08 * t), 0.0, (0, 0.005, 0))
         Z0 = 0.0
         rest = place(pose_rest_c(0.02, 0.6), math.radians(160), (0.07, -0.02, 0.0))
-        if t < 1.6:
+        if t < 2.2:
             # arc up onto platform: lift mid blend
             P, D = blend(rest, coil, w)
             P = P.copy(); P[:, 2] += 0.018 * math.sin(math.pi * w) * np.sin(np.pi * SG) * 0.6
         else:
             P, D = coil
         sn.update(P, D)
-        g = 4.0 * ss(1.0, 2.6, t) + 0.1 * math.sin(t * 30) * (1 - ss(2.4, 2.9, t)) * ss(1.0, 1.4, t)
-        g = round(max(0.0, g), 1) if t < 2.7 else 4.0
+        g = 4.0 * ss(2.3, 3.6, t) + 0.15 * math.sin(t * 30) * (1 - ss(3.4, 3.7, t)) * ss(2.3, 2.6, t)
+        g = round(max(0.0, g), 1) if t < 3.7 else 4.0
         tx.data.body = f'{g:.1f}'
         ang = math.radians(-118 + 6 * t)
         d = 0.36 - 0.03 * t
@@ -697,23 +697,23 @@ def shot_S05():
     """danger -> loop forms -> head up -> starts rolling (slow motion 3/4 view)"""
     forest(sun_rot=(46, 0, 140))
     sn = Snake(); cam = Cam(55, 3.2)
-    T_ROLL = 3.4
+    T_ROLL = 5.55
     rt = RollTrack(lambda t: 0.0 if t < T_ROLL else 0.11 * ss(T_ROLL, T_ROLL + 1.0, t), x0=0.0)
     def upd(t):
         x = rt.x(t); th = rt.theta(t)
         rest = pose_rest_c(0.02 + 0.06 * 0, 0.9)
         rest = (rest[0] + np.array([0.035, 0, 0]), rest[1])
-        w = ss(1.0, 2.9, t)
-        roll = pose_roll(x, th, head_up=ss(1.8, 3.0, t), hop=hop_of(th, 0.004) * ss(T_ROLL + 1, T_ROLL + 2, t))
+        w = ss(1.7, 3.9, t)
+        roll = pose_roll(x, th, head_up=0.25 + 0.75 * ss(4.3, 5.3, t), hop=hop_of(th, 0.004) * ss(T_ROLL + 0.5, T_ROLL + 1.2, t))
         P, D = blend(rest, roll, w)
         if 0 < w < 1:
             P = P.copy(); P[:, 2] = np.maximum(P[:, 2], Z0 + RX * 0.9)
         sn.update(P, D)
         hub = Vector((x, 0, 0.025))
-        ang = math.radians(-125 + 10 * t)
-        d = 0.33
+        ang = math.radians(-125 + 7 * t)
+        d = 0.23 - 0.008 * t
         c = Vector((0.01 + 0.5 * x, 0, 0.022))
-        loc = c + Vector((math.cos(ang) * d, math.sin(ang) * d, 0.10 - 0.008 * t))
+        loc = c + Vector((math.cos(ang) * d, math.sin(ang) * d, 0.10 - 0.007 * t))
         cam.set(loc, c, focus=(c - loc).length)
         TRACK['hub'] = Vector(P[200]); TRACK['head'] = Vector(P[0]); TRACK['tail'] = Vector(P[-1])
     UPD.append(upd)
@@ -726,7 +726,8 @@ def shot_S06():
     rt = RollTrack(lambda t: 0.075, x0=-0.12)
     def upd(t):
         x = rt.x(t); th = rt.theta(t)
-        P = pose_roll(x, th, hop=hop_of(th, 0.012)); sn.update(*P)
+        hp = 0.017 * math.sin(math.pi * min(1, max(0, (t - 3.45) / 1.25))) ** 1.5 + hop_of(th, 0.003)
+        P = pose_roll(x, th, hop=hp, open_=0.25 * ss(1.8, 3.2, t) * (1 - ss(4.2, 4.9, t))); sn.update(*P)
         cx = x * 0.85 + 0.01
         cam.set((cx, -0.25, 0.06), (cx + 0.02, 0, 0.026), focus=0.255)
         TRACK['hub'] = Vector((x, 0, 0.025)); TRACK['head'] = Vector(P[0][0]); TRACK['tail'] = Vector(P[0][-1])
@@ -803,7 +804,8 @@ def tripod(top):
     m = mat_simple('Tripod', (0.05, 0.05, 0.055), 0.4, metal=0.8)
     for k in range(3):
         a = k * 2 * math.pi / 3
-        foot = Vector((top[0] + math.cos(a) * 0.25, top[1] + math.sin(a) * 0.25, -0.004))
+        sp = 0.35 * top[2] + 0.03
+        foot = Vector((top[0] + math.cos(a) * sp, top[1] + math.sin(a) * sp, -0.004))
         mid = (Vector(top) + foot) / 2; ln = (Vector(top) - foot).length
         bpy.ops.mesh.primitive_cylinder_add(radius=0.008, depth=ln, location=mid); o = bpy.context.object
         o.rotation_euler = (Vector(top) - foot).to_track_quat('Z', 'Y').to_euler(); o.data.materials.append(m)
@@ -852,16 +854,16 @@ def shot_S10():
     lab()
     sn = Snake(); cam = Cam(30, 5.0)
     c1 = hs_camera((0.35, 0.0, 0.75), (0.35, 0.0, 0.0)); tripod((0.35, 0.0, 0.70))
-    c2 = hs_camera((0.35, -0.55, 0.06), (0.35, 0.0, 0.04)); tripod((0.35, -0.55, 0.0))
+    c2 = hs_camera((0.35, -0.55, 0.12), (0.35, 0.0, 0.03)); tripod((0.35, -0.55, 0.07))
     rt = RollTrack(lambda t: 0.14, x0=-0.10)
     def upd(t):
         x = rt.x(t); th = rt.theta(t)
         P = pose_roll(x, th, hop=hop_of(th, 0.004)); sn.update(*P)
         k = ss(0, 8.6, t)
-        loc = Vector((-0.55 + 0.25 * k, -1.05 + 0.25 * k, 0.55 - 0.10 * k))
-        tgt = Vector((0.25 + 0.05 * k, 0, 0.12))
+        loc = Vector((-0.30 + 0.30 * k, -0.80 + 0.30 * k, 0.42 - 0.20 * k))
+        tgt = Vector((0.22 + 0.25 * k, 0, 0.08 - 0.05 * k))
         cam.set(loc, tgt, focus=(Vector((x, 0, 0)) - loc).length)
-        TRACK['head'] = Vector(P[0][0]); TRACK['cam1'] = Vector((0.35, 0, 0.75)); TRACK['cam2'] = Vector((0.35, -0.55, 0.06))
+        TRACK['head'] = Vector(P[0][0]); TRACK['cam1'] = Vector((0.35, 0, 0.75)); TRACK['cam2'] = Vector((0.35, -0.55, 0.12))
     UPD.append(upd)
 
 
