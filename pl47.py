@@ -939,7 +939,7 @@ def shot_S11():          # iron chisel + hammer roughing out the granite
         sparks(f'spk{i}', (tip.x, tip.y - 0.03, tip.z), s_, s_ + 1, 40, (0.3, -3, 1.5), 2.5, (1.0, 0.6, 0.2), 4, 0.006, gravity=1.0)
         bpy.data.materials[f'chip{i}m'].node_tree.nodes['Emission'].inputs['Strength'].default_value = 0.6
     ease(mp)
-    area('key', (-1.6, -1.6, 2.4), (0, 0, 1.0), 1.5, 260, (1.0, 0.78, 0.55))
+    area('key', (-1.6, -1.6, 2.4), (0, 0, 1.0), 1.5, 170, (1.0, 0.78, 0.55))
     area('rim', (1.5, -0.5, 1.8), (0, 0, 1.0), 1.0, 90, (0.7, 0.8, 1.0))
     cam_move([(1, (-0.42, -0.95, 1.32), (0.08, -0.14, 1.07)), (N, (-0.34, -0.85, 1.28), (0.08, -0.14, 1.07))], lens=34, fstop=4.0, focus=0.9)
     compositor(glare=0.4, glare_thr=1.4)
