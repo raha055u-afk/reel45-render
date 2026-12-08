@@ -572,19 +572,19 @@ def build_cave(section_y=None, polish=0.035, ground=True, chamber_lamp=True, roc
     """Sudama-type cave cut into a granite whaleback: dressed flat facade, trapezoid door, barrel-vault hall,
     narrow passage, hemispherical chamber. section_y: cut away everything in front of this y (cutaway view)"""
     pg = granite('polished', polish); CAVE['pg'] = pg
-    rk = rock_mat('rock', 'rock_face', 0.22, (0.6, 0.56, 0.52), 1.0, sat=0.45)
+    rk = rock_mat('rock', 'rock_face', 0.14, (0.6, 0.56, 0.52), 1.0, sat=0.45)
     dr = rock_mat('dressed', 'rock_face', 0.7, (0.62, 0.58, 0.54), 0.3, 0.8, sat=0.45)
     bpy.ops.mesh.primitive_uv_sphere_add(segments=96, ring_count=48, radius=1, location=(0, 0, 0))
     rock = bpy.context.active_object; rock.name = 'ROCK'
-    rock.scale = (16, 12, 10); bpy.ops.object.transform_apply(scale=True)
-    rock.location = (1.5, 5.5, -2.0); assign(rock, rk)
+    rock.data.transform(Matrix.Diagonal((34, 24, 15, 1)))
+    rock.location = (2.0, 16.8, -4.0); assign(rock, rk)
     bpy.ops.object.shade_smooth()
     if rock_detail:
         ss = rock.modifiers.new('ss', 'SUBSURF'); ss.levels = ss.render_levels = rock_detail
-    tx = bpy.data.textures.new('rockN', 'CLOUDS'); tx.noise_scale = 3.5; tx.noise_depth = 4
-    dp = rock.modifiers.new('dp', 'DISPLACE'); dp.texture = tx; dp.strength = 0.9; dp.mid_level = 0.5
-    tx2 = bpy.data.textures.new('rockN2', 'VORONOI'); tx2.noise_scale = 1.4
-    dp2 = rock.modifiers.new('dp2', 'DISPLACE'); dp2.texture = tx2; dp2.strength = -0.35; dp2.mid_level = 0.0
+    tx = bpy.data.textures.new('rockN', 'CLOUDS'); tx.noise_scale = 7.0; tx.noise_depth = 4
+    dp = rock.modifiers.new('dp', 'DISPLACE'); dp.texture = tx; dp.strength = 2.4; dp.mid_level = 0.5
+    tx2 = bpy.data.textures.new('rockN2', 'VORONOI'); tx2.noise_scale = 3.0
+    dp2 = rock.modifiers.new('dp2', 'DISPLACE'); dp2.texture = tx2; dp2.strength = -1.3; dp2.mid_level = 0.0
     fac = box('facadeCut', (6.4, 10, 5.6), (0, FACE_Y - 5, GROUND_Z + 2.8 - 0.05), dr)
     boolean(rock, fac)
     hall = prism('hallCut', vault_profile(), -HALL_L / 2, HALL_L / 2, pg.m); boolean(rock, hall)
@@ -597,8 +597,7 @@ def build_cave(section_y=None, polish=0.035, ground=True, chamber_lamp=True, roc
         sec = box('secCut', (40, 20, 30), (0, section_y - 10, 0), dr); boolean(rock, sec)
         CAVE['sec'] = sec
     if ground:
-        gm = rock_mat('ground', 'dry_ground_rocks', 0.12, (0.75, 0.66, 0.55), 0.6)
-        g = plane('GROUND', 900, 900, (0, 0, GROUND_Z), gm)
+        g = plane('GROUND', 900, 900, (0, 0, GROUND_Z), ground_mat())
         # stone step at the door
         stp = box('step', (2.2, 1.1, 0.36), (0, FACE_Y - 0.5, GROUND_Z + 0.17), dr)
         bv = stp.modifiers.new('bv', 'BEVEL'); bv.width = 0.05; bv.segments = 3
@@ -608,7 +607,68 @@ def build_cave(section_y=None, polish=0.035, ground=True, chamber_lamp=True, roc
     return rock
 
 
-def haytor_bg(loc=(40, 230, 12), rot=0.0, scale=1.0, dry=True):
+def ground_mat():
+    """two Poly Haven ground sets blended by large noise + macro colour variation (kills visible tiling from the air)"""
+    b = NB('groundMix'); p = b.n('ShaderNodeBsdfPrincipled'); p.inputs['Specular IOR Level'].default_value = 0.3
+    tc = b.n('ShaderNodeTexCoord')
+    def tset(base, sc):
+        mp = b.n('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (sc, sc, sc); b.l(tc.outputs['Object'], mp.inputs[0])
+        out = []
+        for suf, nc in (('diff', False), ('rough', True), ('nor_gl', True)):
+            t = b.n('ShaderNodeTexImage'); t.image = bpy.data.images.load(os.path.join(PH, f'{base}_{suf}_2k.jpg'), check_existing=True)
+            if nc: t.image.colorspace_settings.name = 'Non-Color'
+            b.l(mp.outputs[0], t.inputs[0]); out.append(t)
+        return out
+    A = tset('dry_ground_rocks', 0.11); B = tset('rocky_trail', 0.07)
+    nz = b.n('ShaderNodeTexNoise', i_Scale=0.035, i_Detail=4.0); b.l(tc.outputs['Object'], nz.inputs[0])
+    cr = b.n('ShaderNodeValToRGB'); b.l(nz.outputs['Fac'], cr.inputs[0]); cr.color_ramp.elements[0].position = 0.42; cr.color_ramp.elements[1].position = 0.6
+    mc = b.n('ShaderNodeMix', data_type='RGBA'); b.l(cr.outputs[0], mc.inputs[0]); b.l(A[0].outputs[0], mc.inputs[6]); b.l(B[0].outputs[0], mc.inputs[7])
+    nz2 = b.n('ShaderNodeTexNoise', i_Scale=0.012, i_Detail=3.0); b.l(tc.outputs['Object'], nz2.inputs[0])
+    cr2 = b.n('ShaderNodeValToRGB'); b.l(nz2.outputs['Fac'], cr2.inputs[0])
+    cr2.color_ramp.elements[0].color = (0.55, 0.47, 0.38, 1); cr2.color_ramp.elements[1].color = (0.92, 0.82, 0.68, 1)
+    mm = b.n('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); mm.inputs[0].default_value = 1.0
+    b.l(mc.outputs[2], mm.inputs[6]); b.l(cr2.outputs[0], mm.inputs[7]); b.l(mm.outputs[2], p.inputs['Base Color'])
+    mr = b.n('ShaderNodeMix'); b.l(cr.outputs[0], mr.inputs[0]); b.l(A[1].outputs[0], mr.inputs[2]); b.l(B[1].outputs[0], mr.inputs[3])
+    b.l(mr.outputs[0], p.inputs['Roughness'])
+    mn = b.n('ShaderNodeMix', data_type='RGBA'); b.l(cr.outputs[0], mn.inputs[0]); b.l(A[2].outputs[0], mn.inputs[6]); b.l(B[2].outputs[0], mn.inputs[7])
+    nm = b.n('ShaderNodeNormalMap', i_Strength=0.8); b.l(mn.outputs[2], nm.inputs['Color']); b.l(nm.outputs[0], p.inputs['Normal'])
+    b.l(p.outputs[0], b.out.inputs[0])
+    return b.m
+
+
+def ray_z(x, y, top=80.0):
+    dg = bpy.context.evaluated_depsgraph_get()
+    hit, loc, nor, idx, ob, mw = bpy.context.scene.ray_cast(dg, Vector((x, y, top)), Vector((0, 0, -1)))
+    return (loc, ob) if hit else (None, None)
+
+
+def dress_landscape(seed=5, trees=34, rocks=26):
+    """Sketchfab acacias (babool-like) on the plain + granite boulders (Cloughmore scan) on and around the whaleback"""
+    rnd = random.Random(seed)
+    t1 = grab('acacia_47', 6.9, 'z'); t2 = grab('acacia2_47', 7.5, 'z')
+    bl = grab('clough_47', 1.0, ground=False)
+    for o in (t1, t2, bl): o.hide_render = True; o.location = (0, 0, -900)
+    bpy.context.view_layer.update()
+    n = 0
+    while n < trees:
+        x = rnd.uniform(-90, 110); y = rnd.uniform(-70, 120)
+        if -14 < x < 14 and y < -3: continue          # keep the facade view clear
+        if ((x - 2) / 37) ** 2 + ((y - 16.8) / 27) ** 2 < 1: continue
+        src = t1 if rnd.random() < 0.6 else t2
+        instance(src, f'tree{n}', (x, y, GROUND_Z), (0, 0, rnd.uniform(0, 6.28)), rnd.uniform(0.7, 1.25)); n += 1
+    n = 0; k = 0
+    while n < rocks and k < 400:
+        k += 1
+        x = rnd.uniform(-34, 38); y = rnd.uniform(-12, 42)
+        if -7 < x < 7 and y < 0: continue
+        loc, ob = ray_z(x, y)
+        if loc is None or (ob is not None and ob.name != 'ROCK' and ob.name != 'GROUND'): continue
+        s = rnd.uniform(1.4, 4.2) if ob.name == 'ROCK' else rnd.uniform(0.6, 2.2)
+        instance(bl, f'bld{n}', (loc.x, loc.y, loc.z - 0.18 * s), (rnd.uniform(-0.3, 0.3), rnd.uniform(-0.3, 0.3), rnd.uniform(0, 6.28)), s)
+        n += 1
+
+
+def haytor_bg(loc=(30, 205, 89), rot=0.4, scale=1.0, dry=True):
     """Sketchfab granite-tor hill scan as Barabar hill backdrop; grass graded to dry Bihar scrub"""
     obs = import_flat('haytor_47'); relight_mats(obs, 0.95)
     root = empty('HAYTOR', loc); root.rotation_euler = (0, 0, rot); root.scale = (scale,) * 3
@@ -666,7 +726,7 @@ def door_bounce(e=180):
 # ================================================================== SHOTS
 def shot_S01():          # hook: aerial push toward the cave in the granite hill
     build_cave(); ext_world(225, 11)
-    haytor_bg(); scatter_boulders(14, 3)
+    haytor_bg(); dress_landscape()
     interior_torches(90, (0,))
     cam_move([(1, (-26, -62, 26), (0, -4.6, 2.0)), (N, (-9, -27, 7.5), (0, -4.6, 1.4))], lens=30)
     TRACK['door'] = empty('trDoor', (0, FACE_Y, 1.0))
@@ -683,7 +743,7 @@ def shot_S02():          # torch flame sliding across the mirror-polished wall (
 
 def shot_S03():          # establishing: the cave facade in the hill, golden hour
     build_cave(); ext_world(240, 9, 4.8)
-    haytor_bg(); scatter_boulders(16, 5)
+    haytor_bg(); dress_landscape()
     interior_torches(100, (0, 1))
     cam_move([(1, (11, -25, 2.0), (0, -4.6, 1.8)), (N, (6.5, -20.5, 1.6), (0, -4.6, 1.7))], lens=28)
     TRACK['door'] = empty('trDoor', (0, FACE_Y, 2.4))
@@ -691,7 +751,7 @@ def shot_S03():          # establishing: the cave facade in the hill, golden hou
 
 def shot_S04():          # push through the polished doorway
     build_cave(); ext_world(200, 14, 4.5)
-    haytor_bg(); scatter_boulders(10, 7)
+    haytor_bg(); dress_landscape()
     interior_torches(110)
     door_bounce(140)
     cam_move([(1, (0.2, -10.5, 1.35), (0, 3, 1.15)), (N, (0.0, -3.1, 1.25), (0, 3, 1.25))], lens=26)
@@ -714,41 +774,39 @@ def shot_S05():          # Samrat Ashoka -> Ajivika: golden chakra in the dark h
 
 
 def shot_S06():          # granite vs diamond blade
-    world_hdri('farm_sunset', 0.5, 200, 0.8); sun(200, 22, 3.0, (1.0, 0.85, 0.7))
-    rk = grab('clough_47', 17.0, ground=False)
-    bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
-    hit, loc, nor, *_ = bpy.context.scene.ray_cast(dg, Vector((0.5, -1.0, 30)), Vector((0, 0, -1)))
-    if hit: rk.location = -loc
-    bpy.context.view_layer.update()
-    # diamond blade: steel core + segmented rim
+    world_hdri('farm_sunset', 0.55, 200, 0.8); sun(200, 24, 3.2, (1.0, 0.86, 0.72))
+    g = granite('raw', 0.5, 0.45, 2.0)
+    nn = g.n('ShaderNodeTexNoise', i_Scale=9.0, i_Detail=8.0); g.l(g.mp.outputs[0], nn.inputs[0])
+    bm = g.n('ShaderNodeBump', i_Strength=0.35, i_Distance=0.01); g.l(nn.outputs['Fac'], bm.inputs['Height']); g.l(bm.outputs[0], g.p.inputs['Normal'])
+    blk = box('block', (1.6, 1.0, 0.7), (0, 0.1, -0.35), g.m)
+    bv = blk.modifiers.new('bv', 'BEVEL'); bv.width = 0.03; bv.segments = 4
+    ss = blk.modifiers.new('ss', 'SUBSURF'); ss.subdivision_type = 'SIMPLE'; ss.levels = ss.render_levels = 5
+    tx = bpy.data.textures.new('blkN', 'CLOUDS'); tx.noise_scale = 0.15
+    dp = blk.modifiers.new('dp', 'DISPLACE'); dp.texture = tx; dp.strength = 0.012
+    # kerf (cut groove) along the block top
+    kerf = box('kerf', (0.012, 0.75, 0.10), (0, -0.05, 0.0), mat_pbr('kerfm', (0.05, 0.05, 0.05), 0.9)); boolean(blk, kerf)
+    gm = plane('gnd', 40, 40, (0, 0, -0.7), ground_mat())
+    bg = grab('clough_47', 6.0, ground=True); bg.location = (2.5, 9.0, -0.9)
     bl = empty('BLADE', (0, 0, 0.22))
-    core = cyl('core', 0.3, 0.006, (0, 0, 0), (0, math.pi / 2, 0), mat_pbr('steel', (0.5, 0.51, 0.54), 0.38, 1.0), 96)
-    core.parent = bl
-    segm = mat_pbr('seg', (0.18, 0.18, 0.19), 0.6, 0.6)
+    steel = mat_pbr('steel', (0.2, 0.21, 0.23), 0.42, 1.0)
+    core = cyl('core', 0.29, 0.005, (0, 0, 0), (0, math.pi / 2, 0), steel, 96); core.parent = bl
+    segm = mat_pbr('seg', (0.09, 0.09, 0.095), 0.75, 0.3)
     for k in range(24):
         a = 2 * math.pi * k / 24
-        s = box(f'sg{k}', (0.01, 0.055, 0.016), (0, math.cos(a) * 0.305, math.sin(a) * 0.305), segm)
-        s.rotation_euler = (a + math.pi / 2, 0, 0); s.parent = bl
-    hub = cyl('hub', 0.06, 0.03, (0, 0, 0), (0, math.pi / 2, 0), mat_pbr('hub', (0.7, 0.1, 0.05), 0.4, 0.3), 32); hub.parent = bl
-    for f, a in ((1, 0.0), (N, -math.pi * 2 * 0.9 * N / 25 * 8)):
+        s_ = box(f'sg{k}', (0.009, 0.06, 0.02), (0, math.cos(a) * 0.3, math.sin(a) * 0.3), segm)
+        s_.rotation_euler = (a + math.pi / 2, 0, 0); s_.parent = bl
+    lab = cyl('label', 0.13, 0.0062, (0, 0, 0), (0, math.pi / 2, 0), mat_pbr('lab', (0.75, 0.55, 0.08), 0.5, 0.2), 64); lab.parent = bl
+    hub = cyl('hub', 0.05, 0.03, (0, 0, 0), (0, math.pi / 2, 0), steel, 32); hub.parent = bl
+    for f, a in ((1, 0.0), (N, -math.pi * 2 * 6)):
         bl.rotation_euler = (a, 0, 0); bl.keyframe_insert('rotation_euler', frame=f)
     interp_all('LINEAR', only=['BLADE'])
-    key(bl, 'location', 1, Vector((0, 0.15, 0.32))); key(bl, 'location', 18, Vector((0, 0.0, 0.2))); key(bl, 'location', N, Vector((0, -0.25, 0.2)))
-    sparks('spk', (0, -0.29, -0.02), 16, N, 900, (0, -5, 1.5), 1.8, (1.0, 0.62, 0.22), 7, 0.012, gravity=1.0)
-    sparks('dust', (0, -0.29, 0.0), 16, N, 160, (0, -2, 1.2), 1.0, (0.55, 0.52, 0.48), 10, 0.008, gravity=0.15)
-    bpy.data.materials['dustm'].node_tree.nodes['Emission'].inputs['Strength'].default_value = 0.8
-    point('spkL', (0, -0.4, 0.05), 5, (1.0, 0.6, 0.25), 0.05)
-    for m in rk.data.materials:
-        nt = m.node_tree; ps = [n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED']
-        if not ps: continue
-        p = ps[0]
-        if p.inputs['Base Color'].links:
-            src = p.inputs['Base Color'].links[0].from_socket
-            mm = nt.nodes.new('ShaderNodeMix'); mm.data_type = 'RGBA'; mm.blend_type = 'MULTIPLY'; mm.inputs[0].default_value = 1.0
-            mm.inputs[7].default_value = (0.5, 0.48, 0.46, 1); nt.links.new(src, mm.inputs[6]); nt.links.new(mm.outputs[2], p.inputs['Base Color'])
-    cam_move([(1, (1.15, -1.2, 0.45), (0, -0.1, 0.15)), (N, (0.95, -1.0, 0.38), (0, -0.15, 0.12))], lens=40, fstop=4.0, focus=1.4)
-    compositor(glare=0.45, glare_thr=1.3, glare_size=7)
+    key(bl, 'location', 1, Vector((0, 0.25, 0.30))); key(bl, 'location', 14, Vector((0, 0.15, 0.24))); key(bl, 'location', N, Vector((0, -0.2, 0.24)))
+    sparks('spk', (0, -0.28, 0.0), 14, N, 500, (0, -4.5, 1.6), 1.6, (1.0, 0.62, 0.22), 6, 0.008, gravity=1.0)
+    sparks('dust', (0, -0.28, 0.01), 14, N, 220, (0, -1.6, 0.9), 0.9, (0.6, 0.57, 0.53), 12, 0.006, gravity=0.1)
+    bpy.data.materials['dustm'].node_tree.nodes['Emission'].inputs['Strength'].default_value = 0.6
+    point('spkL', (0, -0.35, 0.05), 4, (1.0, 0.6, 0.25), 0.05)
+    cam_move([(1, (0.95, -1.25, 0.42), (0, -0.05, 0.08)), (N, (0.78, -1.05, 0.34), (0, -0.1, 0.06))], lens=40, fstop=4.0, focus=1.35)
+    compositor(glare=0.35, glare_thr=1.5, glare_size=7)
 
 
 def shot_S07():          # plan cutaway: 10 m hall + passage + round chamber, roof sliced off
@@ -787,7 +845,7 @@ def shot_S08():          # echo rings travelling along the vault
 
 def shot_S09():          # looking out of the dark doorway -> "lost technology?"
     build_cave(); ext_world(190, 16, 5.5, 0.9)
-    haytor_bg(); scatter_boulders(12, 9, (-30, 30), (-40, -10))
+    haytor_bg(); dress_landscape()
     interior_torches(60, (0, 1))
     cam_move([(1, (0.4, 2.5, 1.25), (0, -6, 1.05)), (N, (0.15, 1.2, 1.2), (0, -6, 1.05))], lens=24)
 
@@ -1027,7 +1085,7 @@ def shot_S16():          # legacy: Ellora (Sketchfab photogrammetry)
 
 def shot_S17():          # CTA: dusk, torch-lit doorway, slow pull back
     build_cave(); ext_world(250, 2.5, 2.2, 0.35, 0.4, (1.0, 0.55, 0.3))
-    haytor_bg(); scatter_boulders(16, 5)
+    haytor_bg(); dress_landscape()
     interior_torches(170)
     torch_stand('Tdoor', (1.3, FACE_Y - 0.9, GROUND_Z + 0.35), 140, seed=31)
     cam_move([(1, (2.2, -11.5, 1.4), (0, -4.6, 1.5)), (N, (5.5, -21, 2.4), (0, -4.6, 2.2))], lens=30)
