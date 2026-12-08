@@ -888,8 +888,8 @@ def shot_S06():
         P, D = blend((Pd, rest[1]), (Pr, Dr), w)
         sn.update(P, D)
         ang = math.radians(-122 + 6 * t)
-        d = 0.20 - 0.009 * t
-        c = Vector((0.012 + 0.5 * x, 0, h + 0.022))
+        d = 0.225 - 0.013 * t
+        c = Vector((0.012 - 0.03 * (1 - ss(1.3, 3.6, t)) + 0.5 * x, 0, h + 0.022))
         loc = c + Vector((math.cos(ang) * d, math.sin(ang) * d, 0.085 - 0.006 * t))
         cam.set(loc, c, focus=(c - loc).length)
         TRACK['hub'] = Vector(P[200]); TRACK['head'] = Vector(P[0]); TRACK['tail'] = Vector(P[-1])
@@ -912,7 +912,7 @@ def shot_S07():
             Pf = Pf + P[0] + np.array([0.004, 0, 0.004 * wf])
             P, D = blend((P, D), (Pf, Df), wf)
         sn.update(P, D)
-        cx = (x * 0.9 + 0.012) * (1 - wf) + (P[150][0] + 0.012) * wf
+        cx = (x + 0.016) * (1 - wf) + (P[150][0] + 0.012) * wf
         zc = hsm(x) + 0.025 + 0.75 * hp
         dd = 0.20 + 0.07 * wf
         cam.set((cx, -dd, zc + 0.016), (cx + 0.012 * (1 - wf), 0, zc), focus=dd + 0.001)
