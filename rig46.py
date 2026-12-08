@@ -41,7 +41,7 @@ def track_src():
     if 'trk' in _SRC: return _SRC['trk']
     o = joined('trk_parts')
     me = o.data; me.transform(Matrix.Translation((0, 0, TRK_Z)))
-    conc = tex_pbr('psc', 'concrete_floor_worn_001', scale=1.6, tint=(0.82, 0.80, 0.77), bump=0.5)
+    conc = tex_pbr('psc', 'concrete_floor_worn_001', scale=1.6, tint=(0.72, 0.74, 0.78), bump=0.5)
     me.materials.append(conc); ci = len(me.materials) - 1
     rail = me.materials[0]
     p = rail.node_tree.nodes.get('Principled BSDF')
@@ -384,6 +384,15 @@ def real_setup(sun_az=200, sun_el=10, mist=0.55, hdri_strength=0.7, sun_strength
     sun(sun_az, sun_el, sun_strength * 1.55, (1.0, 0.64, 0.36), 1.2)
     compositor(mist=mist * 0.6, haze=(0.99, 0.80, 0.56), mist_start=60, mist_depth=1500, glare=0.25, glare_thr=1.6)
     bpy.context.scene.view_settings.look = 'AgX - High Contrast'
+    warm_grade()
+
+
+def warm_grade(gain=(1.14, 0.99, 0.80), gamma=(1.03, 1.0, 0.93), lift=(1.01, 1.0, 0.98)):
+    nt = bpy.context.scene.node_tree; cp = [n for n in nt.nodes if n.type == 'COMPOSITE'][0]
+    src = cp.inputs[0].links[0].from_socket
+    cb = nt.nodes.new('CompositorNodeColorBalance'); cb.correction_method = 'LIFT_GAMMA_GAIN'
+    cb.gain = gain; cb.gamma = gamma; cb.lift = lift
+    nt.links.new(src, cb.inputs[1]); nt.links.new(cb.outputs[0], cp.inputs[0])
 
 
 def ballast_mat():
@@ -402,7 +411,7 @@ def ballast_mat():
     mx = b.n('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); b.l(nz.outputs['Fac'], mx.inputs['Factor'])
     b.l(hs.outputs[0], mx.inputs[6]); mx.inputs[7].default_value = (0.85, 0.68, 0.5, 1)
     tint = b.n('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); tint.inputs['Factor'].default_value = 1.0
-    b.l(mx.outputs[2], tint.inputs[6]); tint.inputs[7].default_value = (1.35, 1.3, 1.25, 1)
+    b.l(mx.outputs[2], tint.inputs[6]); tint.inputs[7].default_value = (1.7, 1.62, 1.55, 1)
     b.l(tint.outputs[2], p.inputs['Base Color']); b.l(r.outputs[0], p.inputs['Roughness'])
     nm = b.n('ShaderNodeNormalMap', i_Strength=1.6); b.l(nn.outputs[0], nm.inputs['Color']); b.l(nm.outputs[0], p.inputs['Normal'])
     b.l(p.outputs[0], b.out.inputs[0]); return b.m
@@ -420,8 +429,9 @@ def shot_S07():
         r = float(d.expression.split('/')[1])
         # wheel spin: rolling + extra slip spin that ramps in after slip_f
         d.expression = f'x/{r:.4f} - max(0, frame-{slip_f})*0.55'
-    cam, tg = camera((-8.5, -2.4, 0.35), (-3.2, -0.85, 0.45), 30, fstop=2.4)
-    key(cam, 'location', 1, Vector((-8.8, -2.5, 0.33))); key(cam, 'location', N, Vector((-8.0, -2.2, 0.4))); ease(cam)
+    ax0 = -6.0 + loco.location.x + axles[0].location.x
+    cam, tg = camera((ax0 - 4.2, -2.3, 0.32), (ax0 + 0.6, -RAIL_Y, 0.35), 32, fstop=2.8)
+    key(cam, 'location', 1, Vector((ax0 - 4.4, -2.4, 0.30))); key(cam, 'location', N, Vector((ax0 - 3.6, -2.1, 0.36))); ease(cam)
     for o in axles[:2]:
         wx = -6.0 + loco.location.x + o.location.x - 0.25 * (slip_f / FPS)
         sparks(f'sp{o.name}', (wx, -RAIL_Y - 0.03, 0.01), slip_f, N, count=900, vel=(3, -1.5, 3.5), rand=2.5, life=7, gravity=1.0)
@@ -429,3 +439,115 @@ def shot_S07():
         for f in range(1, N + 1, 2):
             fl.data.energy = 0 if f < slip_f else random.uniform(60, 180); fl.data.keyframe_insert('energy', frame=f)
     print('S07 axles', [round(-6.0 + loco.location.x + o.location.x, 2) for o in axles])
+
+
+def panto_src():
+    """single-arm pantograph cut out of the Sketchfab DMRC metro model"""
+    if 'panto' in _SRC: return _SRC['panto']
+    objs = import_gltf('dmrc')
+    keep = []
+    for o in objs:
+        if o.type != 'MESH': continue
+        bb = [o.matrix_world @ Vector(v) for v in o.bound_box]
+        x0 = min(v.x for v in bb); x1 = max(v.x for v in bb); z0 = min(v.z for v in bb)
+        m = o.data.materials[0].name if o.data.materials else ''
+        if x0 > -7.6 and x1 < -4.2 and z0 > 3.88 and 'OHE' not in m and 'Cab' not in m and 'Livery' not in m:
+            keep.append(o)
+    names = [o.name for o in keep]
+    for o in keep:
+        mw = o.matrix_world.copy(); o.data = o.data.copy(); o.data.transform(mw)
+    for o in objs:
+        if o.name not in names: bpy.data.objects.remove(o)
+    keep = [bpy.data.objects[n] for n in names]
+    for o in keep: o.parent = None; o.matrix_world = Matrix.Identity(4)
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in keep: o.select_set(True)
+    bpy.context.view_layer.objects.active = keep[0]; bpy.ops.object.join()
+    p = bpy.context.view_layer.objects.active; p.name = 'panto_src'
+    vs = [v.co for v in p.data.vertices]
+    mn = Vector([min(v[i] for v in vs) for i in range(3)]); mx = Vector([max(v[i] for v in vs) for i in range(3)])
+    p.data.transform(Matrix.Translation((-(mn.x + mx.x) / 2, -(mn.y + mx.y) / 2, -mn.z)))
+    p['h'] = mx.z - mn.z
+    p.location = (0, 0, -2000); p.hide_render = True; p.hide_viewport = True
+    print('PANTO parts', len(names), 'size', [round(x, 2) for x in (mx - mn)])
+    _SRC['panto'] = p; return p
+
+
+def pantograph(parent, x, zroof, zwire, m=None):
+    src = panto_src()
+    o = link(bpy.data.objects.new('panto', src.data.copy() if m else src.data))
+    if m:
+        for i in range(len(o.data.materials)): o.data.materials[i] = m
+    o.parent = parent; o.location = (x, 0, zroof)
+    sz = (zwire - zroof) / src['h']
+    o.scale = (1.15, 1.15, sz)
+    return o
+
+
+_v1_S13 = shot_S13
+
+
+def shot_S13():
+    """studio analogy: Sketchfab wall regulator (knob turns) + Sketchfab ceiling fan speeds up"""
+    _v1_S13()
+    for n in ('plate', 'knob'):
+        o = bpy.data.objects.get(n)
+        if o: bpy.data.objects.remove(o)
+    kr = bpy.data.objects['knobr']
+    ms = import_flat('dimmer')
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in ms: o.select_set(True)
+    bpy.context.view_layer.objects.active = ms[0]
+    if len(ms) > 1: bpy.ops.object.join()
+    d = bpy.context.view_layer.objects.active
+    sc_ = 1.6 / 8.5
+    d.data.transform(Matrix.Scale(sc_, 4))
+    bm = bmesh.new(); bm.from_mesh(d.data)
+    vs_all = [v.co.y for v in bm.verts]; yfront = min(vs_all)
+    knob_v = []
+    for part in loose_parts(bm):
+        xs = [v.co.x for v in part]; zs = [v.co.z for v in part]; ys = [v.co.y for v in part]
+        if abs((min(xs) + max(xs)) / 2) < 0.1 and abs((min(zs) + max(zs)) / 2) < 0.1 and max(xs) - min(xs) < 1.0 and min(ys) < yfront * 0.5:
+            knob_v += part
+    kbm = bmesh.new(); vmap = {}
+    for v in knob_v: vmap[v] = kbm.verts.new(v.co)
+    for f in {f for v in knob_v for f in v.link_faces}:
+        try: kbm.faces.new([vmap[v] for v in f.verts])
+        except Exception: pass
+    kme = bpy.data.meshes.new('regknob'); kbm.to_mesh(kme); kbm.free()
+    bmesh.ops.delete(bm, geom=knob_v, context='VERTS'); bm.to_mesh(d.data); bm.free()
+    plastic = mat_pbr('regplastic', (0.88, 0.86, 0.82), rough=0.32, coat=0.4)
+    kplast = mat_pbr('regknobm', (0.80, 0.78, 0.74), rough=0.28, coat=0.5)
+    d.data.materials.clear(); d.data.materials.append(plastic)
+    kme.materials.append(kplast)
+    d.location = (-1.25, 0.09, 0); d.rotation_euler = (0, 0, 0)
+    k = link(bpy.data.objects.new('regknob', kme)); k.parent = kr; k.location = (0, 0.21, 0)
+    ind = bpy.data.objects.get('ind')
+    if ind: ind.location = (0, yfront + 0.20, 0.12); ind.scale = (0.6, 0.6, 0.6)
+    print('DIMMER knob verts', len(kme.vertices), 'yfront', round(yfront, 3))
+
+
+_v1_S03 = shot_S03
+
+
+def shot_S03():
+    """interior: Sketchfab drinking glass of water on the window table, farmland racing outside"""
+    _v1_S03()
+    old = bpy.data.objects['glass']; rig = old.parent; loc = old.location.copy()
+    bpy.data.objects.remove(old)
+    ms = import_flat('tglass')
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in ms: o.select_set(True)
+    bpy.context.view_layer.objects.active = ms[0]
+    if len(ms) > 1: bpy.ops.object.join()
+    g = bpy.context.view_layer.objects.active; g.name = 'glass'
+    vs = [v.co for v in g.data.vertices]; zmin = min(v.z for v in vs); h = max(v.z for v in vs) - zmin
+    g.data.transform(Matrix.Translation((0, 0, -zmin)))
+    g.data.transform(Matrix.Scale(0.13 / h, 4))
+    gm = mat_pbr('glassm2', (1, 1, 1), rough=0.01, trans=1.0, ior=1.5)
+    g.data.materials.clear(); g.data.materials.append(gm)
+    g.parent = rig; g.location = (loc.x, loc.y, loc.z - 0.06)
+    for p_ in g.data.polygons: p_.use_smooth = True
+    w = bpy.data.objects['water']
+    w.scale = (0.85, 0.85, 1.0)
+    TRACK['glass'] = g
