@@ -332,6 +332,18 @@ def relight_mats(obs, rough=0.85):
             print('RELIT', m.name)
 
 
+
+def desat(ob, sat=0.3, val=0.9):
+    """push a scan's baked colour toward neutral weathered granite (kills moss/lichen green-yellow)"""
+    for m in ob.data.materials:
+        if m is None or not m.use_nodes or m.get('desat'): continue
+        nt = m.node_tree; p = [n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED']
+        if not p or not p[0].inputs['Base Color'].links: continue
+        src = p[0].inputs['Base Color'].links[0].from_socket
+        hs = nt.nodes.new('ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = sat; hs.inputs['Value'].default_value = val
+        nt.links.new(src, hs.inputs['Color']); nt.links.new(hs.outputs[0], p[0].inputs['Base Color']); m['desat'] = 1
+
+
 def cam_move(keys, lens=35, fstop=None, focus=None):
     """ONE eased camera move: keys=[(local_f, cam_loc, tgt_loc), ...]"""
     cam, tg = camera(keys[0][1], keys[0][2], lens, fstop=fstop, focus=focus)
@@ -572,7 +584,7 @@ def build_cave(section_y=None, polish=0.035, ground=True, chamber_lamp=True, roc
     """Sudama-type cave cut into a granite whaleback: dressed flat facade, trapezoid door, barrel-vault hall,
     narrow passage, hemispherical chamber. section_y: cut away everything in front of this y (cutaway view)"""
     pg = granite('polished', polish); CAVE['pg'] = pg
-    rk = rock_mat('rock', 'rock_face', 0.14, (0.6, 0.56, 0.52), 1.0, sat=0.45)
+    rk = rock_mat('rock', 'rock_face', 0.14, (0.56, 0.55, 0.53), 1.0, sat=0.22)
     dr = rock_mat('dressed', 'rock_face', 0.7, (0.62, 0.58, 0.54), 0.3, 0.8, sat=0.45)
     bpy.ops.mesh.primitive_uv_sphere_add(segments=96, ring_count=48, radius=1, location=(0, 0, 0))
     rock = bpy.context.active_object; rock.name = 'ROCK'
@@ -647,7 +659,7 @@ def dress_landscape(seed=5, trees=70, shrubs=60, big=46, small=40):
     piled on the whaleback (breaks the dome silhouette -> Barabar-style boulder hill) and scattered at its foot"""
     rnd = random.Random(seed)
     t1 = grab('acacia_47', 6.9, 'z'); t2 = grab('acacia2_47', 7.5, 'z')
-    bl = grab('clough_47', 1.0, ground=False)
+    bl = grab('clough_47', 1.0, ground=False); desat(bl, 0.18, 0.85)
     for o in (t1, t2, bl): o.hide_render = True; o.location = (0, 0, -900)
     bpy.context.view_layer.update()
     def on_hill(x, y, m=1.0): return ((x - 2) / (36 * m)) ** 2 + ((y - 16.8) / (26 * m)) ** 2 < 1
@@ -674,8 +686,8 @@ def dress_landscape(seed=5, trees=70, shrubs=60, big=46, small=40):
         if -9 < x < 9 and y < 4: continue                  # keep the dressed facade + door free
         loc, ob = ray_z(x, y)
         if loc is None or ob is None or ob.name != 'ROCK': continue
-        sc = rnd.uniform(4.0, 12.0) * (1.0 if loc.z > 3 else 0.6)
-        instance(bl, f'bld{n}', (loc.x, loc.y, loc.z - 0.12 * sc), (rnd.uniform(-0.5, 0.5), rnd.uniform(-0.5, 0.5), rnd.uniform(0, 6.28)), sc)
+        sc = rnd.uniform(5.0, 14.0) * (1.0 if loc.z > 3 else 0.6)
+        instance(bl, f'bld{n}', (loc.x, loc.y, loc.z - 0.04 * sc), (rnd.uniform(-0.5, 0.5), rnd.uniform(-0.5, 0.5), rnd.uniform(0, 6.28)), sc)
         n += 1
     n = k = 0
     while n < small and k < 2000:
@@ -688,8 +700,6 @@ def dress_landscape(seed=5, trees=70, shrubs=60, big=46, small=40):
         sc = rnd.uniform(0.8, 3.5)
         instance(bl, f'bls{n}', (loc.x, loc.y, loc.z - 0.15 * sc), (rnd.uniform(-0.5, 0.5), rnd.uniform(-0.5, 0.5), rnd.uniform(0, 6.28)), sc)
         n += 1
-    # warm ground bounce on the facade (fills the black notch side-wall)
-    area('gndBounce', (3, -16, 1.2), (0, FACE_Y, 2.0), 10, 2600, (1.0, 0.8, 0.6))
 
 
 def haytor_bg(loc=(60, 345, 50), rot=0.4, scale=1.0, dry=True):
@@ -870,8 +880,8 @@ def shot_S08():          # echo rings travelling along the vault
 def shot_S09():          # looking out of the dark doorway -> "lost technology?"
     build_cave(); ext_world(190, 16, 5.5, 0.9)
     haytor_bg(); dress_landscape()
-    interior_torches(130, (0, 1, 2)); door_bounce(260)
-    area('hallFill', (0, 2.4, 2.6), (0, -2, 0.8), 3.0, 120, (1.0, 0.75, 0.5))
+    interior_torches(110, (0, 1, 2)); door_bounce(150)
+    area('hallFill', (0, 2.4, 2.6), (0, -2, 0.8), 3.0, 45, (1.0, 0.75, 0.5))
     cam_move([(1, (0.4, 2.5, 1.25), (0, -6, 1.05)), (N, (0.15, 1.2, 1.2), (0, -6, 1.05))], lens=24)
 
 
@@ -898,7 +908,7 @@ def shot_S11():          # iron chisel + hammer roughing out the granite
     tx = bpy.data.textures.new('fx', 'CLOUDS'); tx.noise_scale = 0.12
     dp = wall.modifiers.new('dp', 'DISPLACE'); dp.texture = tx; dp.strength = 0.05; dp.direction = 'NORMAL'
     ch, ml = chisel_hammer_rig()
-    assign(ml, mat_pbr('oldwood', (0.22, 0.12, 0.06), 0.65))
+    assign(ml, mat_pbr('oldwood', (0.075, 0.042, 0.022), 0.6)); desat(ch, 0.6, 0.45)
     tip = Vector((0, -0.01, 1.0))
     d = Vector((0.25, -0.85, 0.45)).normalized()            # chisel axis: tip in the rock, butt toward camera/up
     q = Vector((0, 0, 1)).rotation_difference(d)
