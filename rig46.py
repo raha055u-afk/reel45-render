@@ -569,6 +569,9 @@ def shot_S03():
     w = bpy.data.objects['water']
     w.scale = (0.85, 0.85, 1.0)
     TRACK['glass'] = g
+    tz = 1.2 + 0.80
+    # wider + further so the window frame / cabin wall reads (we are INSIDE the train), one slow push
+    recam([(1, (0.46, -0.28, tz + 0.15), (0.05, -1.12, tz + 0.08)), (N, (0.33, -0.52, tz + 0.12), (0.06, -1.12, tz + 0.07))], lens=35)
 
 
 def grass_patch(name, cx, cy, sx, sy, count=40000, h=0.55, col=(0.78, 0.58, 0.28), gz=-1.29):
@@ -709,9 +712,33 @@ def shot_S11():
     zroof = ZOFF + 0.79 * S; x = car_span(2)[0] + 8.0
     p = bpy.data.objects.get('panto')
     if p:
-        p.scale = (1.5, 1.5, p.scale[2])
+        p.scale = (1.5, 1.0, p.scale[2])
+        p.data = p.data.copy(); dm = mat_pbr('panto_dark', (0.05, 0.055, 0.06), rough=0.32, metal=0.9)
+        for i in range(len(p.data.materials)):
+            mn = p.data.materials[i].name.lower() if p.data.materials[i] else ''
+            if not any(t in mn for t in ('insul', 'orange', 'red', 'ceram')): p.data.materials[i] = dm
         bpy.context.view_layer.update()
         bb = [p.matrix_world @ Vector(c) for c in p.bound_box]
         print('PANTO_BB', [round(min(v[i] for v in bb), 2) for i in range(3)], [round(max(v[i] for v in bb), 2) for i in range(3)], 'zroof', round(zroof, 2), 'x', round(x, 2))
     # hero framing: low on the roof, close, pantograph head + live wire against the sky
-    recam([(1, (x + 5.2, -2.9, zroof + 0.35), (x - 0.3, 0, zroof + 0.95)), (N, (x + 3.8, -2.4, zroof + 0.5), (x - 0.3, 0, zroof + 1.0))], lens=22)
+    recam([(1, (x + 5.0, -3.4, zroof + 2.4), (x - 0.6, 0, zroof + 0.55)), (N, (x + 3.9, -3.0, zroof + 2.0), (x - 0.6, 0, zroof + 0.6))], lens=22)
+
+
+_S19_v1 = shot_S19
+def shot_S19():
+    _S19_v1()
+    tr = bpy.data.objects['TRAIN']
+    for o in list(bpy.data.objects):
+        if o.name.startswith('fr') and o.type == 'CURVE': bpy.data.objects.remove(o)
+    # crash-structure lines inside the v2 (longer, SX-scaled) nose, within the body height
+    lm = mat_emit('frame2', (0.85, 0.92, 1.0), 5)
+    for z in (1.6, 2.45, 3.3):
+        o = curve_line('fr2', [(3.6, -1.3, z), (1.6, -1.1, z), (0.8, 0, z), (1.6, 1.1, z), (3.6, 1.3, z)], 0.032, lm); o.parent = tr
+    for y in (-0.9, 0, 0.9):
+        o = curve_line('frv2', [(1.0 + abs(y) * 0.5, y, 1.3), (1.4 + abs(y) * 0.6, y, 3.5)], 0.028, lm); o.parent = tr
+    # colour = meaning: the sacrificial cover reads as the impact part -> red
+    cv = bpy.data.objects['cover']; m = cv.data.materials[0]
+    p = [n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'][0]
+    p.inputs['Base Color'].default_value = (0.42, 0.05, 0.04, 1); p.inputs['Emission Color'].default_value = (1.0, 0.16, 0.08, 1)
+    p.inputs['Roughness'].default_value = 0.25
+    recam([(1, (-10.5, -8.5, 3.4), (-0.8, 0, 2.3)), (N, (-8.0, -6.2, 3.0), (-0.6, 0, 2.3))], lens=28)
