@@ -642,30 +642,54 @@ def ray_z(x, y, top=80.0):
     return (loc, ob) if hit else (None, None)
 
 
-def dress_landscape(seed=5, trees=34, rocks=26):
-    """Sketchfab acacias (babool-like) on the plain + granite boulders (Cloughmore scan) on and around the whaleback"""
+def dress_landscape(seed=5, trees=70, shrubs=60, big=46, small=40):
+    """Sketchfab acacias (babool-like) + shrubs on the plain; Cloughmore granite scan instanced as huge boulders
+    piled on the whaleback (breaks the dome silhouette -> Barabar-style boulder hill) and scattered at its foot"""
     rnd = random.Random(seed)
     t1 = grab('acacia_47', 6.9, 'z'); t2 = grab('acacia2_47', 7.5, 'z')
     bl = grab('clough_47', 1.0, ground=False)
     for o in (t1, t2, bl): o.hide_render = True; o.location = (0, 0, -900)
     bpy.context.view_layer.update()
-    n = 0
-    while n < trees:
-        x = rnd.uniform(-90, 110); y = rnd.uniform(-70, 120)
-        if -14 < x < 14 and y < -3: continue          # keep the facade view clear
-        if ((x - 2) / 37) ** 2 + ((y - 16.8) / 27) ** 2 < 1: continue
-        src = t1 if rnd.random() < 0.6 else t2
-        instance(src, f'tree{n}', (x, y, GROUND_Z), (0, 0, rnd.uniform(0, 6.28)), rnd.uniform(0.7, 1.25)); n += 1
-    n = 0; k = 0
-    while n < rocks and k < 400:
+    def on_hill(x, y, m=1.0): return ((x - 2) / (36 * m)) ** 2 + ((y - 16.8) / (26 * m)) ** 2 < 1
+    def clear_front(x, y): return -12 < x < 12 and y < -3
+    n = k = 0
+    while n < trees and k < 3000:
         k += 1
-        x = rnd.uniform(-34, 38); y = rnd.uniform(-12, 42)
-        if -7 < x < 7 and y < 0: continue
+        r = rnd.uniform(14, 120) if rnd.random() < 0.55 else rnd.uniform(40, 220)
+        ang = rnd.uniform(0, 2 * math.pi); x = 2 + math.cos(ang) * r * 1.2; y = 5 + math.sin(ang) * r
+        if clear_front(x, y) or on_hill(x, y, 1.05): continue
+        src = t1 if rnd.random() < 0.6 else t2
+        instance(src, f'tree{n}', (x, y, GROUND_Z - 0.1), (0, 0, rnd.uniform(0, 6.28)), rnd.uniform(0.7, 1.3)); n += 1
+    n = k = 0
+    while n < shrubs and k < 3000:
+        k += 1
+        x = rnd.uniform(-60, 70); y = rnd.uniform(-45, 60)
+        if clear_front(x, y) and abs(x) < 6 or on_hill(x, y, 0.92): continue
+        src = t1 if rnd.random() < 0.5 else t2
+        instance(src, f'shrub{n}', (x, y, GROUND_Z - 0.6), (rnd.uniform(-0.2, 0.2), 0, rnd.uniform(0, 6.28)), rnd.uniform(0.22, 0.42)); n += 1
+    n = k = 0
+    while n < big and k < 2000:
+        k += 1
+        x = rnd.uniform(-34, 38); y = rnd.uniform(-6, 42)
+        if -9 < x < 9 and y < 4: continue                  # keep the dressed facade + door free
         loc, ob = ray_z(x, y)
-        if loc is None or (ob is not None and ob.name != 'ROCK' and ob.name != 'GROUND'): continue
-        s = rnd.uniform(1.4, 4.2) if ob.name == 'ROCK' else rnd.uniform(0.6, 2.2)
-        instance(bl, f'bld{n}', (loc.x, loc.y, loc.z - 0.18 * s), (rnd.uniform(-0.3, 0.3), rnd.uniform(-0.3, 0.3), rnd.uniform(0, 6.28)), s)
+        if loc is None or ob is None or ob.name != 'ROCK': continue
+        sc = rnd.uniform(4.0, 12.0) * (1.0 if loc.z > 3 else 0.6)
+        instance(bl, f'bld{n}', (loc.x, loc.y, loc.z - 0.12 * sc), (rnd.uniform(-0.5, 0.5), rnd.uniform(-0.5, 0.5), rnd.uniform(0, 6.28)), sc)
         n += 1
+    n = k = 0
+    while n < small and k < 2000:
+        k += 1
+        ang = rnd.uniform(0, 2 * math.pi); m = rnd.uniform(0.95, 1.4)
+        x = 2 + math.cos(ang) * 36 * m; y = 16.8 + math.sin(ang) * 26 * m
+        if -10 < x < 10 and y < 0: continue
+        loc, ob = ray_z(x, y)
+        if loc is None: continue
+        sc = rnd.uniform(0.8, 3.5)
+        instance(bl, f'bls{n}', (loc.x, loc.y, loc.z - 0.15 * sc), (rnd.uniform(-0.5, 0.5), rnd.uniform(-0.5, 0.5), rnd.uniform(0, 6.28)), sc)
+        n += 1
+    # warm ground bounce on the facade (fills the black notch side-wall)
+    area('gndBounce', (3, -16, 1.2), (0, FACE_Y, 2.0), 10, 2600, (1.0, 0.8, 0.6))
 
 
 def haytor_bg(loc=(60, 345, 50), rot=0.4, scale=1.0, dry=True):
@@ -777,10 +801,8 @@ def shot_S05():          # Samrat Ashoka -> Ajivika: golden chakra in the dark h
 
 def shot_S06():          # granite vs diamond blade
     world_hdri('farm_sunset', 0.55, 200, 0.8); sun(200, 24, 3.2, (1.0, 0.86, 0.72))
-    g = granite('raw', 0.5, 0.45, 2.0)
-    nn = g.n('ShaderNodeTexNoise', i_Scale=9.0, i_Detail=8.0); g.l(g.mp.outputs[0], nn.inputs[0])
-    bm = g.n('ShaderNodeBump', i_Strength=0.35, i_Distance=0.01); g.l(nn.outputs['Fac'], bm.inputs['Height']); g.l(bm.outputs[0], g.p.inputs['Normal'])
-    blk = box('block', (1.6, 1.0, 0.7), (0, 0.1, -0.35), g.m)
+    rm6 = rock_mat('raw6', 'rock_face', 1.1, (0.62, 0.58, 0.55), 1.0, sat=0.35)
+    blk = box('block', (1.6, 1.0, 0.7), (0, 0.1, -0.35), rm6)
     bv = blk.modifiers.new('bv', 'BEVEL'); bv.width = 0.03; bv.segments = 4
     ss = blk.modifiers.new('ss', 'SUBSURF'); ss.subdivision_type = 'SIMPLE'; ss.levels = ss.render_levels = 5
     tx = bpy.data.textures.new('blkN', 'CLOUDS'); tx.noise_scale = 0.15
@@ -848,7 +870,8 @@ def shot_S08():          # echo rings travelling along the vault
 def shot_S09():          # looking out of the dark doorway -> "lost technology?"
     build_cave(); ext_world(190, 16, 5.5, 0.9)
     haytor_bg(); dress_landscape()
-    interior_torches(60, (0, 1))
+    interior_torches(130, (0, 1, 2)); door_bounce(260)
+    area('hallFill', (0, 2.4, 2.6), (0, -2, 0.8), 3.0, 120, (1.0, 0.75, 0.5))
     cam_move([(1, (0.4, 2.5, 1.25), (0, -6, 1.05)), (N, (0.15, 1.2, 1.2), (0, -6, 1.05))], lens=24)
 
 
@@ -992,10 +1015,10 @@ def shot_S14():          # proof: Brahmi inscription cut OVER the polish
     g.l(g.bm.outputs[0], bm2.inputs['Normal']); g.l(bm2.outputs[0], g.p.inputs['Normal'])
     pl = plane('insc', 6, 4, (0, 0, 1.4), g.m); pl.rotation_euler = (math.pi / 2, 0, 0)
     # raking light sweeping across + torch reflection
-    rk = area('rake', (-1.6, -0.25, 1.45), (0.4, 0, 1.4), 0.25, 70, (1.0, 0.72, 0.45))
+    rk = area('rake', (-1.6, -0.25, 1.45), (0.4, 0, 1.4), 0.25, 50, (1.0, 0.84, 0.68))
     key(rk, 'location', 1, Vector((-1.7, -0.22, 1.5))); key(rk, 'location', N, Vector((-1.4, -0.35, 1.3)))
-    torch_stand('Ti', (0.15, -0.9, 0.42), 70, seed=21)
-    cam_move([(1, (-0.5, -0.62, 1.43), (-0.42, 0, 1.43)), (N, (-0.08, -0.56, 1.40), (-0.02, 0, 1.40))], lens=38, fstop=4.0, focus=0.6)
+    torch_stand('Ti', (0.6, -0.75, 0.3), 60, seed=21)
+    cam_move([(1, (-0.48, -1.12, 1.43), (-0.29, 0, 1.40)), (N, (-0.18, -0.78, 1.41), (-0.27, 0, 1.40))], lens=38, fstop=5.6, focus=0.95)
     TRACK['ins'] = empty('trIns', (0, 0, 1.4))
     compositor(glare=0.4, glare_thr=1.3)
 
