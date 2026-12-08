@@ -668,7 +668,7 @@ def dress_landscape(seed=5, trees=34, rocks=26):
         n += 1
 
 
-def haytor_bg(loc=(30, 205, 89), rot=0.4, scale=1.0, dry=True):
+def haytor_bg(loc=(60, 345, 50), rot=0.4, scale=1.0, dry=True):
     """Sketchfab granite-tor hill scan as Barabar hill backdrop; grass graded to dry Bihar scrub"""
     obs = import_flat('haytor_47'); relight_mats(obs, 0.95)
     root = empty('HAYTOR', loc); root.rotation_euler = (0, 0, rot); root.scale = (scale,) * 3
@@ -680,11 +680,13 @@ def haytor_bg(loc=(30, 205, 89), rot=0.4, scale=1.0, dry=True):
             img = [n for n in nt.nodes if n.type == 'TEX_IMAGE']
             bsdf = [n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED']
             if img and bsdf and dry and not m.get('dried'):
-                hs = nt.nodes.new('ShaderNodeHueSaturation'); hs.inputs['Hue'].default_value = 0.455
-                hs.inputs['Saturation'].default_value = 0.62; hs.inputs['Value'].default_value = 1.05
+                hs = nt.nodes.new('ShaderNodeHueSaturation'); hs.inputs['Hue'].default_value = 0.5
+                hs.inputs['Saturation'].default_value = 0.25; hs.inputs['Value'].default_value = 0.95
                 bc = nt.nodes.new('ShaderNodeBrightContrast'); bc.inputs['Contrast'].default_value = 0.1
                 nt.links.new(img[0].outputs[0], hs.inputs['Color']); nt.links.new(hs.outputs[0], bc.inputs[0])
-                nt.links.new(bc.outputs[0], bsdf[0].inputs['Base Color'])
+                tint = nt.nodes.new('ShaderNodeMix'); tint.data_type = 'RGBA'; tint.blend_type = 'MULTIPLY'; tint.inputs[0].default_value = 1.0
+                tint.inputs[7].default_value = (1.0, 0.8, 0.6, 1); nt.links.new(bc.outputs[0], tint.inputs[6])
+                nt.links.new(tint.outputs[2], bsdf[0].inputs['Base Color'])
                 bsdf[0].inputs['Roughness'].default_value = 0.95; bsdf[0].inputs['Specular IOR Level'].default_value = 0.2
                 m['dried'] = 1
     return root
