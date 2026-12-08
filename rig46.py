@@ -148,6 +148,21 @@ def env_real(x0=-1500, x1=1500, trees=220, second_track=True, masts=True, tree_y
     return g
 
 
+def wheel_mat():
+    """machined steel with rust/grime patches in OBJECT space -> rotation is visible"""
+    b = NB('wheelsteel'); p = b.n('ShaderNodeBsdfPrincipled')
+    tc = b.n('ShaderNodeTexCoord'); nz = b.n('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 6.0; nz.inputs['Detail'].default_value = 6.0
+    b.l(tc.outputs['Object'], nz.inputs['Vector'])
+    cr = b.n('ShaderNodeValToRGB'); cr.color_ramp.elements[0].position = 0.45; cr.color_ramp.elements[1].position = 0.62
+    cr.color_ramp.elements[0].color = (0.55, 0.53, 0.50, 1); cr.color_ramp.elements[1].color = (0.16, 0.09, 0.05, 1)
+    b.l(nz.outputs['Fac'], cr.inputs[0]); b.l(cr.outputs[0], p.inputs['Base Color'])
+    rr = b.n('ShaderNodeMapRange'); rr.inputs['To Min'].default_value = 0.25; rr.inputs['To Max'].default_value = 0.75
+    b.l(nz.outputs['Fac'], rr.inputs[0]); b.l(rr.outputs[0], p.inputs['Roughness'])
+    mm = b.n('ShaderNodeMapRange'); mm.inputs['To Min'].default_value = 1.0; mm.inputs['To Max'].default_value = 0.3
+    b.l(nz.outputs['Fac'], mm.inputs[0]); b.l(mm.outputs[0], p.inputs['Metallic'])
+    b.l(p.outputs[0], b.out.inputs[0]); return b.m
+
+
 def bogie_src():
     """pbogie -> (frame object, wheelset object). frame: origin bogie centre at rail top. wheelset: origin = axle centre."""
     if 'bog' in _SRC: return _SRC['bog']
@@ -190,7 +205,7 @@ def bogie_src():
         lum = 0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2]
         p.inputs['Base Color'].default_value = (c[0] * 0.55 + 0.01, c[1] * 0.55 + 0.01, c[2] * 0.55 + 0.012, 1)
         p.inputs['Roughness'].default_value = 0.45
-    wsteel = mat_pbr('wheelsteel', (0.5, 0.48, 0.46), rough=0.3, metal=1.0)
+    wsteel = wheel_mat()
     for i in range(len(wme.materials)):
         if wme.materials[i].name.startswith(('krawedz', 'szary')) and not wme.materials[i].name.startswith('szary_matowy'):
             wme.materials[i] = wsteel
@@ -383,7 +398,7 @@ def normal_train(x_start, speed, ncoach=10):
 
 def real_setup(sun_az=200, sun_el=10, mist=0.55, hdri_strength=0.7, sun_strength=4.2):
     """golden hour like the reference: warm low sun, saturated sky, light warm haze"""
-    world_hdri('farm_sunset', hdri_strength * 0.85, sun_az, sat=1.15)
+    world_hdri('farm_sunset', hdri_strength * 1.15, sun_az, sat=1.15)
     sun(sun_az, sun_el, sun_strength * 1.55, (1.0, 0.64, 0.36), 1.2)
     compositor(mist=mist * 0.5, haze=(0.97, 0.85, 0.70), mist_start=60, mist_depth=1500, glare=0.25, glare_thr=1.6)
     bpy.context.scene.view_settings.look = 'AgX - High Contrast'
@@ -400,21 +415,21 @@ def warm_grade(gain=(1.10, 0.99, 0.86), gamma=(1.02, 1.0, 0.95), lift=(1.01, 1.0
 
 def ballast_mat():
     b = NB('ballast2'); p = b.n('ShaderNodeBsdfPrincipled')
-    tc = b.n('ShaderNodeTexCoord'); mp = b.n('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (0.5, 0.5, 0.5)
+    tc = b.n('ShaderNodeTexCoord'); mp = b.n('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (0.4, 0.4, 0.4)
     b.l(tc.outputs['Object'], mp.inputs[0])
     def T(suf, nc=False):
-        t = b.n('ShaderNodeTexImage'); t.image = bpy.data.images.load(os.path.join(PH, f'gravel_stones_{suf}_2k.jpg'), check_existing=True)
+        t = b.n('ShaderNodeTexImage'); t.image = bpy.data.images.load(os.path.join(PH, f'gravel_floor_02_{suf}_2k.jpg'), check_existing=True)
         if nc: t.image.colorspace_settings.name = 'Non-Color'
         t.projection = 'BOX'; t.projection_blend = 0.3; b.l(mp.outputs[0], t.inputs[0]); return t
     d = T('diff'); r = T('rough', True); nn = T('nor_gl', True)
-    bc = b.n('ShaderNodeBrightContrast'); bc.inputs['Bright'].default_value = 0.05; bc.inputs['Contrast'].default_value = 0.45
+    bc = b.n('ShaderNodeBrightContrast'); bc.inputs['Bright'].default_value = 0.0; bc.inputs['Contrast'].default_value = 0.25
     b.l(d.outputs[0], bc.inputs['Color'])
     hs = b.n('ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = 0.35; b.l(bc.outputs[0], hs.inputs['Color'])
     nz = b.n('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 0.35; b.l(tc.outputs['Object'], nz.inputs['Vector'])
     mx = b.n('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); b.l(nz.outputs['Fac'], mx.inputs['Factor'])
-    b.l(hs.outputs[0], mx.inputs[6]); mx.inputs[7].default_value = (0.85, 0.68, 0.5, 1)
+    b.l(hs.outputs[0], mx.inputs[6]); mx.inputs[7].default_value = (0.80, 0.70, 0.58, 1)
     tint = b.n('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); tint.inputs['Factor'].default_value = 1.0
-    b.l(mx.outputs[2], tint.inputs[6]); tint.inputs[7].default_value = (1.7, 1.62, 1.55, 1)
+    b.l(mx.outputs[2], tint.inputs[6]); tint.inputs[7].default_value = (0.95, 0.92, 0.88, 1)
     b.l(tint.outputs[2], p.inputs['Base Color']); b.l(r.outputs[0], p.inputs['Roughness'])
     nm = b.n('ShaderNodeNormalMap', i_Strength=1.6); b.l(nn.outputs[0], nm.inputs['Color']); b.l(nm.outputs[0], p.inputs['Normal'])
     b.l(p.outputs[0], b.out.inputs[0]); return b.m
@@ -554,3 +569,41 @@ def shot_S03():
     w = bpy.data.objects['water']
     w.scale = (0.85, 0.85, 1.0)
     TRACK['glass'] = g
+
+
+def grass_patch(name, cx, cy, sx, sy, count=40000, h=0.55, col=(0.78, 0.58, 0.28), gz=-1.29):
+    """hair-particle dry grass / crop for foreground (rendered as Cycles curves)"""
+    gm = NB(name + 'm'); p = gm.n('ShaderNodeBsdfPrincipled')
+    hi = gm.n('ShaderNodeHairInfo'); cr = gm.n('ShaderNodeValToRGB')
+    cr.color_ramp.elements[0].color = (col[0] * 0.35, col[1] * 0.32, col[2] * 0.2, 1); cr.color_ramp.elements[1].color = (*col, 1)
+    gm.l(hi.outputs['Intercept'], cr.inputs[0]); gm.l(cr.outputs[0], p.inputs['Base Color'])
+    p.inputs['Roughness'].default_value = 0.55; p.inputs['Subsurface Weight'].default_value = 0.0
+    gm.l(p.outputs[0], gm.out.inputs[0])
+    pl = plane(name, sx, sy, (cx, cy, gz), field_material())
+    pl.data.materials.append(gm.m)
+    ps = pl.modifiers.new('ps', 'PARTICLE_SYSTEM'); st = ps.particle_system.settings
+    st.type = 'HAIR'; st.count = count; st.hair_length = h; st.use_advanced_hair = True
+    st.material_slot = gm.m.name
+    st.normal_factor = 1.0; st.factor_random = 0.35; st.brownian_factor = 0.0
+    st.child_type = 'INTERPOLATED'; st.rendered_child_count = 5; st.child_nbr = 1
+    st.child_radius = 0.06; st.clump_factor = 0.4; st.roughness_endpoint = 0.12; st.roughness_2 = 0.05
+    st.root_radius = 1.0; st.tip_radius = 0.0; st.radius_scale = 0.004; st.display_step = 3; st.render_step = 3
+    st.length_random = 0.45
+    return pl
+
+
+def shot_S01():
+    """ref shot 1: low in the golden field, backlit Vande Bharat sweeps past at 180 km/h, camera pans with the nose"""
+    real_setup(sun_az=95, sun_el=7, mist=0.55, sun_strength=4.4)
+    env_real(-900, 900, trees=170)
+    tr, cars = build_rake()
+    v = 50.0; x0 = 62.0
+    train_motion(tr, x0, v)
+    grass_patch('fgrass', 0, -17.5, 70, 9, count=45000, h=0.6)
+    cam, tg = camera((0, -21.0, -0.55), (x0 + 6, 0, 1.6), 26, fstop=2.8, focus=21.0)
+    for f in range(1, N + 1, 3):
+        t = (f - 1) / FPS; nx = x0 - v * t
+        tg.location = (nx + 7.0 + 4.0 * t, 0, 1.7); tg.keyframe_insert('location', frame=f)
+    interp_all('LINEAR')
+    headlights(cars[0], 300)
+    TRACK['nose'] = empty('nose_pt', (0, 0, 2.6), tr)
