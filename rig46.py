@@ -415,23 +415,23 @@ def warm_grade(gain=(1.10, 0.99, 0.86), gamma=(1.02, 1.0, 0.95), lift=(1.01, 1.0
 
 def ballast_mat():
     b = NB('ballast2'); p = b.n('ShaderNodeBsdfPrincipled')
-    tc = b.n('ShaderNodeTexCoord'); mp = b.n('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (0.4, 0.4, 0.4)
+    tc = b.n('ShaderNodeTexCoord'); mp = b.n('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (0.26, 0.26, 0.26)
     b.l(tc.outputs['Object'], mp.inputs[0])
     def T(suf, nc=False):
         t = b.n('ShaderNodeTexImage'); t.image = bpy.data.images.load(os.path.join(PH, f'gravel_floor_02_{suf}_2k.jpg'), check_existing=True)
         if nc: t.image.colorspace_settings.name = 'Non-Color'
         t.projection = 'BOX'; t.projection_blend = 0.3; b.l(mp.outputs[0], t.inputs[0]); return t
     d = T('diff'); r = T('rough', True); nn = T('nor_gl', True)
-    bc = b.n('ShaderNodeBrightContrast'); bc.inputs['Bright'].default_value = 0.0; bc.inputs['Contrast'].default_value = 0.25
+    bc = b.n('ShaderNodeBrightContrast'); bc.inputs['Bright'].default_value = -0.02; bc.inputs['Contrast'].default_value = 0.55
     b.l(d.outputs[0], bc.inputs['Color'])
     hs = b.n('ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = 0.35; b.l(bc.outputs[0], hs.inputs['Color'])
     nz = b.n('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 0.35; b.l(tc.outputs['Object'], nz.inputs['Vector'])
     mx = b.n('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); b.l(nz.outputs['Fac'], mx.inputs['Factor'])
     b.l(hs.outputs[0], mx.inputs[6]); mx.inputs[7].default_value = (0.80, 0.70, 0.58, 1)
     tint = b.n('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); tint.inputs['Factor'].default_value = 1.0
-    b.l(mx.outputs[2], tint.inputs[6]); tint.inputs[7].default_value = (0.95, 0.92, 0.88, 1)
+    b.l(mx.outputs[2], tint.inputs[6]); tint.inputs[7].default_value = (0.70, 0.67, 0.63, 1)
     b.l(tint.outputs[2], p.inputs['Base Color']); b.l(r.outputs[0], p.inputs['Roughness'])
-    nm = b.n('ShaderNodeNormalMap', i_Strength=1.6); b.l(nn.outputs[0], nm.inputs['Color']); b.l(nm.outputs[0], p.inputs['Normal'])
+    nm = b.n('ShaderNodeNormalMap', i_Strength=2.2); b.l(nn.outputs[0], nm.inputs['Color']); b.l(nm.outputs[0], p.inputs['Normal'])
     b.l(p.outputs[0], b.out.inputs[0]); return b.m
 
 
@@ -607,3 +607,25 @@ def shot_S01():
     interp_all('LINEAR')
     headlights(cars[0], 300)
     TRACK['nose'] = empty('nose_pt', (0, 0, 2.6), tr)
+
+
+def buffalo_hide(ob):
+    """matte dark-grey water-buffalo hide (Sketchfab model shipped metallic bronze)"""
+    b = NB('bhide'); p = b.n('ShaderNodeBsdfPrincipled')
+    nz = b.n('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 9.0; nz.inputs['Detail'].default_value = 8
+    cr = b.n('ShaderNodeValToRGB'); cr.color_ramp.elements[0].color = (0.020, 0.018, 0.017, 1); cr.color_ramp.elements[1].color = (0.075, 0.062, 0.052, 1)
+    b.l(nz.outputs['Fac'], cr.inputs[0]); b.l(cr.outputs[0], p.inputs['Base Color'])
+    p.inputs['Metallic'].default_value = 0.0; p.inputs['Roughness'].default_value = 0.62
+    for k in ('Sheen Weight', 'Sheen'):
+        if k in p.inputs: p.inputs[k].default_value = 0.6; break
+    bm = b.n('ShaderNodeBump', i_Strength=0.25); b.l(nz.outputs['Fac'], bm.inputs['Height']); b.l(bm.outputs[0], p.inputs['Normal'])
+    b.l(p.outputs[0], b.out.inputs[0])
+    ob.data.materials.clear(); ob.data.materials.append(b.m)
+
+
+_shot_S18_v1 = shot_S18
+def shot_S18():
+    _shot_S18_v1()
+    for o in bpy.data.objects:
+        if o.type == 'MESH' and (o.name.startswith('buffalo') or o.name.startswith('bf')):
+            buffalo_hide(o)

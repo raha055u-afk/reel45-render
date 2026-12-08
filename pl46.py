@@ -781,7 +781,7 @@ def shot_S03():
 
 def shot_S04():
     """telephoto head-on through heat haze; no engine in front"""
-    real_setup(sun_az=120, sun_el=9, mist=0.5)
+    real_setup(sun_az=150, sun_el=13, mist=0.22)
     env_real(-300, 2400, trees=200, tree_ymax=600)
     tr, cars = build_rake()
     for c in cars[6:]: c.hide_render = True
