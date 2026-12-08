@@ -672,11 +672,11 @@ def shot_S04():
         w = ss(0.4, 2.2, t)
         coil = place(pose_coil(0, 0, rot=0.6 + 0.08 * t), 0.0, (0, 0.005, 0))
         Z0 = 0.0
-        rest = place(pose_rest_c(0.02, 0.6), math.radians(160), (0.07, -0.02, 0.0))
+        rest = place(pose_rest_c(0.085, 0.12), 0.0, (0.0, 0.085, 0.0026))
         if t < 2.2:
             # arc up onto platform: lift mid blend
             P, D = blend(rest, coil, w)
-            P = P.copy(); P[:, 2] += 0.018 * math.sin(math.pi * w) * np.sin(np.pi * SG) * 0.6
+            P = P.copy(); P[:, 2] += 0.03 * math.sin(math.pi * w) * np.sin(np.pi * SG)
         else:
             P, D = coil
         sn.update(P, D)
