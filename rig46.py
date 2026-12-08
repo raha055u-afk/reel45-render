@@ -571,7 +571,7 @@ def shot_S03():
     TRACK['glass'] = g
     tz = 1.2 + 0.80
     # wider + further so the window frame / cabin wall reads (we are INSIDE the train), one slow push
-    recam([(1, (0.46, -0.28, tz + 0.15), (0.05, -1.12, tz + 0.08)), (N, (0.33, -0.52, tz + 0.12), (0.06, -1.12, tz + 0.07))], lens=35)
+    recam([(1, (0.38, -0.40, tz + 0.13), (0.05, -1.12, tz + 0.08)), (N, (0.28, -0.62, tz + 0.10), (0.06, -1.12, tz + 0.07))], lens=40)
 
 
 def grass_patch(name, cx, cy, sx, sy, count=40000, h=0.55, col=(0.78, 0.58, 0.28), gz=-1.29):
@@ -741,4 +741,4 @@ def shot_S19():
     p = [n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'][0]
     p.inputs['Base Color'].default_value = (0.42, 0.05, 0.04, 1); p.inputs['Emission Color'].default_value = (1.0, 0.16, 0.08, 1)
     p.inputs['Roughness'].default_value = 0.25
-    recam([(1, (-10.5, -8.5, 3.4), (-0.8, 0, 2.3)), (N, (-8.0, -6.2, 3.0), (-0.6, 0, 2.3))], lens=28)
+    recam([(1, (-7.2, -6.0, 3.0), (-1.2, 0, 2.4)), (N, (-5.6, -4.6, 2.7), (-1.0, 0, 2.4))], lens=28)
