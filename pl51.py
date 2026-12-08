@@ -598,6 +598,8 @@ def scan_forest(fill=True):
         for k, (dx, dy) in enumerate(offs):
             e = bpy.data.objects.new(f'Fill{k}', None); e.instance_type = 'COLLECTION'; e.instance_collection = col
             a = math.pi if k % 2 else 0.0
+            if k == 17: a = 0.0
+            if k == 18: a = math.pi          # keep fill-copy roots out of the action corridor
             M = (Matrix.Translation(Vector((C0.x * 0 + 0.4 + dx, 0.35 + dy, -0.007 * (1 + k % 3))))
                  @ Matrix.Rotation(a, 4, 'Z') @ Matrix.Translation(Vector((-0.4, -0.35, 0))))
             e.matrix_world = M; link(e)
