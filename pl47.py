@@ -835,9 +835,9 @@ def shot_S06():          # granite vs diamond blade
         bl.rotation_euler = (a, 0, 0); bl.keyframe_insert('rotation_euler', frame=f)
     interp_all('LINEAR', only=['BLADE'])
     key(bl, 'location', 1, Vector((0, 0.25, 0.30))); key(bl, 'location', 14, Vector((0, 0.15, 0.24))); key(bl, 'location', N, Vector((0, -0.2, 0.24)))
-    sparks('spk', (0, -0.28, 0.0), 14, N, 500, (0, -4.5, 1.6), 1.6, (1.0, 0.62, 0.22), 6, 0.008, gravity=1.0)
-    sparks('dust', (0, -0.28, 0.01), 14, N, 220, (0, -1.6, 0.9), 0.9, (0.6, 0.57, 0.53), 12, 0.006, gravity=0.1)
-    bpy.data.materials['dustm'].node_tree.nodes['Emission'].inputs['Strength'].default_value = 0.6
+    sparks('spk', (0, -0.28, 0.0), 14, N, 600, (0, -4.5, 1.6), 1.6, (1.0, 0.55, 0.18), 5, 0.0035, gravity=1.0)
+    sparks('dust', (0, -0.28, 0.01), 14, N, 120, (0, -1.6, 0.9), 0.9, (0.6, 0.57, 0.53), 12, 0.0035, gravity=0.1)
+    bpy.data.materials['dustm'].node_tree.nodes['Emission'].inputs['Strength'].default_value = 0.12
     point('spkL', (0, -0.35, 0.05), 4, (1.0, 0.6, 0.25), 0.05)
     cam_move([(1, (0.95, -1.25, 0.42), (0, -0.05, 0.08)), (N, (0.78, -1.05, 0.34), (0, -0.1, 0.06))], lens=40, fstop=4.0, focus=1.35)
     compositor(glare=0.35, glare_thr=1.5, glare_size=7)
