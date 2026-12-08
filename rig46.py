@@ -74,7 +74,7 @@ def track(x0, x1, ty):
 def ohe_mast_src():
     """H-beam mast + cantilever tube + stay + insulators + registration arm (Indian 25 kV style)"""
     if 'mast' in _SRC: return _SRC['mast']
-    galv = mat_pbr('galv', (0.42, 0.43, 0.42), rough=0.5, metal=0.85)
+    galv = mat_pbr('galv', (0.30, 0.31, 0.31), rough=0.55, metal=0.8)
     ins = mat_pbr('insul', (0.42, 0.20, 0.08), rough=0.18, coat=0.6)
     GZ = -1.3; H = 9.8; parts = []
     parts.append(box('mf1', (0.02, 0.26, H), (0.13, 0, GZ + H / 2), galv))
@@ -108,15 +108,18 @@ def env_real(x0=-1500, x1=1500, trees=220, second_track=True, masts=True, tree_y
     if os.environ.get('SMALL'):
         x0, x1, trees = max(x0, -150), min(x1, 200), min(trees, 25)
     g = plane('ground', 9000, 9000, (0, 0, GZ), field_material())
-    me = bpy.data.meshes.new('emb'); bm = bmesh.new()
-    prof = [(-10.5, GZ - 0.05), (-3.6, BALLAST_Z - 0.06), (-2.1, BALLAST_Z), (7.4, BALLAST_Z), (8.9, BALLAST_Z - 0.06), (15.8, GZ - 0.05)]
-    if not second_track:
-        prof = [(-8.5, GZ - 0.05), (-3.4, BALLAST_Z - 0.06), (-2.1, BALLAST_Z), (2.1, BALLAST_Z), (3.4, BALLAST_Z - 0.06), (8.5, GZ - 0.05)]
-    vs = [[bm.verts.new((x, y, z)) for (y, z) in prof] for x in (x0, x1)]
-    for i in range(len(prof) - 1): bm.faces.new((vs[0][i], vs[1][i], vs[1][i + 1], vs[0][i + 1]))
-    bm.to_mesh(me); bm.free()
-    emb = link(bpy.data.objects.new('emb', me))
-    assign(emb, ballast_mat())
+    B = BALLAST_Z
+    if second_track: ya, yb = -2.1, 7.4
+    else: ya, yb = -2.1, 2.1
+    def strip(name, prof, mat):
+        me = bpy.data.meshes.new(name); bm = bmesh.new()
+        vs = [[bm.verts.new((x, y, z)) for (y, z) in prof] for x in (x0, x1)]
+        for i in range(len(prof) - 1): bm.faces.new((vs[0][i], vs[1][i], vs[1][i + 1], vs[0][i + 1]))
+        bm.to_mesh(me); bm.free(); o = link(bpy.data.objects.new(name, me)); assign(o, mat); return o
+    strip('emb', [(ya - 1.6, B - 0.09), (ya, B), (yb, B), (yb + 1.6, B - 0.09)], ballast_mat())
+    earth = tex_pbr('embearth', 'dry_mud_field_001', scale=0.35, tint=(1.05, 0.88, 0.68), bump=0.6)
+    strip('embL', [(ya - 8.4, GZ - 0.05), (ya - 1.55, B - 0.1)], earth)
+    strip('embR', [(yb + 1.55, B - 0.1), (yb + 8.4, GZ - 0.05)], earth)
     tracks = [0.0, 5.3] if second_track else [0.0]
     for ty in tracks: track(x0, x1, ty)
     if road:
@@ -382,12 +385,12 @@ def real_setup(sun_az=200, sun_el=10, mist=0.55, hdri_strength=0.7, sun_strength
     """golden hour like the reference: warm low sun, saturated sky, light warm haze"""
     world_hdri('farm_sunset', hdri_strength * 0.85, sun_az, sat=1.15)
     sun(sun_az, sun_el, sun_strength * 1.55, (1.0, 0.64, 0.36), 1.2)
-    compositor(mist=mist * 0.6, haze=(0.99, 0.80, 0.56), mist_start=60, mist_depth=1500, glare=0.25, glare_thr=1.6)
+    compositor(mist=mist * 0.5, haze=(0.97, 0.85, 0.70), mist_start=60, mist_depth=1500, glare=0.25, glare_thr=1.6)
     bpy.context.scene.view_settings.look = 'AgX - High Contrast'
     warm_grade()
 
 
-def warm_grade(gain=(1.14, 0.99, 0.80), gamma=(1.03, 1.0, 0.93), lift=(1.01, 1.0, 0.98)):
+def warm_grade(gain=(1.10, 0.99, 0.86), gamma=(1.02, 1.0, 0.95), lift=(1.01, 1.0, 0.98)):
     nt = bpy.context.scene.node_tree; cp = [n for n in nt.nodes if n.type == 'COMPOSITE'][0]
     src = cp.inputs[0].links[0].from_socket
     cb = nt.nodes.new('CompositorNodeColorBalance'); cb.correction_method = 'LIFT_GAMMA_GAIN'
@@ -430,8 +433,8 @@ def shot_S07():
         # wheel spin: rolling + extra slip spin that ramps in after slip_f
         d.expression = f'x/{r:.4f} - max(0, frame-{slip_f})*0.55'
     ax0 = -6.0 + loco.location.x + axles[0].location.x
-    cam, tg = camera((ax0 - 4.2, -2.3, 0.32), (ax0 + 0.6, -RAIL_Y, 0.35), 32, fstop=2.8)
-    key(cam, 'location', 1, Vector((ax0 - 4.4, -2.4, 0.30))); key(cam, 'location', N, Vector((ax0 - 3.6, -2.1, 0.36))); ease(cam)
+    cam, tg = camera((ax0 - 3.0, -4.6, 0.30), (ax0 + 1.0, -RAIL_Y, 0.42), 45, fstop=3.5)
+    key(cam, 'location', 1, Vector((ax0 - 3.3, -4.8, 0.28))); key(cam, 'location', N, Vector((ax0 - 2.6, -4.4, 0.34))); ease(cam)
     for o in axles[:2]:
         wx = -6.0 + loco.location.x + o.location.x - 0.25 * (slip_f / FPS)
         sparks(f'sp{o.name}', (wx, -RAIL_Y - 0.03, 0.01), slip_f, N, count=900, vel=(3, -1.5, 3.5), rand=2.5, life=7, gravity=1.0)
