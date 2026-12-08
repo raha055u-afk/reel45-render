@@ -704,9 +704,6 @@ def sparks(name, loc, f0, f1, count=500, vel=(0, 0, 4), rand=5.0, col=(1.0, 0.6,
     return em
 
 
-exec(open(os.path.join(HERE, 'rig46.py')).read())
-
-
 # ================================================================== SHOTS
 def shot_S01():
     """low tracking shot beside the wheels, 180 km/h, strong motion blur"""
@@ -1315,6 +1312,9 @@ def shot_S20():
     key(cam, 'location', N, Vector((-110, -70, 38)))
     key(tg, 'location', 1, Vector((5, 0, 1))); key(tg, 'location', L(2110), Vector((-50, 0, 1))); key(tg, 'location', N, Vector((-170, 0, 0)))
     ease(cam); ease(tg)
+
+
+exec(open(os.path.join(HERE, 'rig46.py')).read())
 
 
 # ================================================================== main

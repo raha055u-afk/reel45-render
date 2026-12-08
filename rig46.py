@@ -116,7 +116,7 @@ def env_real(x0=-1500, x1=1500, trees=220, second_track=True, masts=True, tree_y
     for i in range(len(prof) - 1): bm.faces.new((vs[0][i], vs[1][i], vs[1][i + 1], vs[0][i + 1]))
     bm.to_mesh(me); bm.free()
     emb = link(bpy.data.objects.new('emb', me))
-    assign(emb, tex_pbr('ballast', 'gravel_stones', scale=1.1, tint=(1.25, 1.18, 1.10), bump=1.2))
+    assign(emb, ballast_mat())
     tracks = [0.0, 5.3] if second_track else [0.0]
     for ty in tracks: track(x0, x1, ty)
     if road:
@@ -376,3 +376,56 @@ def normal_train(x_start, speed, ncoach=10):
     train_motion(root, x_start, speed)
     print('NT loco len', round(llen, 2), 'coach len', round(clen, 2), 'loco dz', round(dz, 3), 'coach dz', round(cdz, 3))
     return root, loco
+
+
+def real_setup(sun_az=200, sun_el=10, mist=0.55, hdri_strength=0.7, sun_strength=4.2):
+    """golden hour like the reference: warm low sun, saturated sky, light warm haze"""
+    world_hdri('farm_sunset', hdri_strength * 0.85, sun_az, sat=1.15)
+    sun(sun_az, sun_el, sun_strength * 1.55, (1.0, 0.64, 0.36), 1.2)
+    compositor(mist=mist * 0.6, haze=(0.99, 0.80, 0.56), mist_start=60, mist_depth=1500, glare=0.25, glare_thr=1.6)
+    bpy.context.scene.view_settings.look = 'AgX - High Contrast'
+
+
+def ballast_mat():
+    b = NB('ballast2'); p = b.n('ShaderNodeBsdfPrincipled')
+    tc = b.n('ShaderNodeTexCoord'); mp = b.n('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (0.5, 0.5, 0.5)
+    b.l(tc.outputs['Object'], mp.inputs[0])
+    def T(suf, nc=False):
+        t = b.n('ShaderNodeTexImage'); t.image = bpy.data.images.load(os.path.join(PH, f'gravel_stones_{suf}_2k.jpg'), check_existing=True)
+        if nc: t.image.colorspace_settings.name = 'Non-Color'
+        t.projection = 'BOX'; t.projection_blend = 0.3; b.l(mp.outputs[0], t.inputs[0]); return t
+    d = T('diff'); r = T('rough', True); nn = T('nor_gl', True)
+    bc = b.n('ShaderNodeBrightContrast'); bc.inputs['Bright'].default_value = 0.05; bc.inputs['Contrast'].default_value = 0.45
+    b.l(d.outputs[0], bc.inputs['Color'])
+    hs = b.n('ShaderNodeHueSaturation'); hs.inputs['Saturation'].default_value = 0.35; b.l(bc.outputs[0], hs.inputs['Color'])
+    nz = b.n('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 0.35; b.l(tc.outputs['Object'], nz.inputs['Vector'])
+    mx = b.n('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); b.l(nz.outputs['Fac'], mx.inputs['Factor'])
+    b.l(hs.outputs[0], mx.inputs[6]); mx.inputs[7].default_value = (0.85, 0.68, 0.5, 1)
+    tint = b.n('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); tint.inputs['Factor'].default_value = 1.0
+    b.l(mx.outputs[2], tint.inputs[6]); tint.inputs[7].default_value = (1.35, 1.3, 1.25, 1)
+    b.l(tint.outputs[2], p.inputs['Base Color']); b.l(r.outputs[0], p.inputs['Roughness'])
+    nm = b.n('ShaderNodeNormalMap', i_Strength=1.6); b.l(nn.outputs[0], nm.inputs['Color']); b.l(nm.outputs[0], p.inputs['Normal'])
+    b.l(p.outputs[0], b.out.inputs[0]); return b.m
+
+
+def shot_S07():
+    """wheel slip close-up: loco wheels spin faster than the loco moves, sparks at the wheel-rail contact"""
+    real_setup(sun_az=230, sun_el=9, mist=0.35)
+    env_real(-200, 200, trees=40, masts=False)
+    root, loco = normal_train(-6.0, 0.25, 2)
+    axles = sorted([o for o in loco.children if '_ax' in o.name], key=lambda o: o.location.x)
+    slip_f = L(690)
+    for o in axles:
+        d = o.animation_data.drivers[0].driver
+        r = float(d.expression.split('/')[1])
+        # wheel spin: rolling + extra slip spin that ramps in after slip_f
+        d.expression = f'x/{r:.4f} - max(0, frame-{slip_f})*0.55'
+    cam, tg = camera((-8.5, -2.4, 0.35), (-3.2, -0.85, 0.45), 30, fstop=2.4)
+    key(cam, 'location', 1, Vector((-8.8, -2.5, 0.33))); key(cam, 'location', N, Vector((-8.0, -2.2, 0.4))); ease(cam)
+    for o in axles[:2]:
+        wx = -6.0 + loco.location.x + o.location.x - 0.25 * (slip_f / FPS)
+        sparks(f'sp{o.name}', (wx, -RAIL_Y - 0.03, 0.01), slip_f, N, count=900, vel=(3, -1.5, 3.5), rand=2.5, life=7, gravity=1.0)
+        fl = point('glowc', (wx, -RAIL_Y - 0.12, 0.1), 0, (1, 0.55, 0.2), 0.05)
+        for f in range(1, N + 1, 2):
+            fl.data.energy = 0 if f < slip_f else random.uniform(60, 180); fl.data.keyframe_insert('energy', frame=f)
+    print('S07 axles', [round(-6.0 + loco.location.x + o.location.x, 2) for o in axles])
