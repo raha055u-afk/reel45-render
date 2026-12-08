@@ -584,7 +584,8 @@ def grass_patch(name, cx, cy, sx, sy, count=40000, h=0.55, col=(0.78, 0.58, 0.28
     ps = pl.modifiers.new('ps', 'PARTICLE_SYSTEM'); st = ps.particle_system.settings
     st.type = 'HAIR'; st.count = count; st.hair_length = h; st.use_advanced_hair = True
     st.material_slot = gm.m.name
-    st.normal_factor = 1.0; st.factor_random = 0.35; st.brownian_factor = 0.0
+    st.normal_factor = 1.0; st.factor_random = 0.12; st.brownian_factor = 0.0
+    st.hair_length = h
     st.child_type = 'INTERPOLATED'; st.rendered_child_count = 5; st.child_percent = 1
     st.child_radius = 0.06; st.clump_factor = 0.4; st.roughness_endpoint = 0.12; st.roughness_2 = 0.05
     st.root_radius = 1.0; st.tip_radius = 0.0; st.radius_scale = 0.004; st.display_step = 3; st.render_step = 3
@@ -599,7 +600,7 @@ def shot_S01():
     tr, cars = build_rake()
     v = 50.0; x0 = 62.0
     train_motion(tr, x0, v)
-    grass_patch('fgrass', 0, -17.5, 70, 9, count=45000, h=0.6)
+    grass_patch('fgrass', 0, -16.0, 70, 7.6, count=40000, h=0.55)
     cam, tg = camera((0, -21.0, -0.55), (x0 + 6, 0, 1.6), 26, fstop=2.8, focus=21.0)
     for f in range(1, N + 1, 3):
         t = (f - 1) / FPS; nx = x0 - v * t
@@ -613,11 +614,11 @@ def buffalo_hide(ob):
     """matte dark-grey water-buffalo hide (Sketchfab model shipped metallic bronze)"""
     b = NB('bhide'); p = b.n('ShaderNodeBsdfPrincipled')
     nz = b.n('ShaderNodeTexNoise'); nz.inputs['Scale'].default_value = 9.0; nz.inputs['Detail'].default_value = 8
-    cr = b.n('ShaderNodeValToRGB'); cr.color_ramp.elements[0].color = (0.020, 0.018, 0.017, 1); cr.color_ramp.elements[1].color = (0.075, 0.062, 0.052, 1)
+    cr = b.n('ShaderNodeValToRGB'); cr.color_ramp.elements[0].color = (0.012, 0.011, 0.011, 1); cr.color_ramp.elements[1].color = (0.040, 0.035, 0.032, 1)
     b.l(nz.outputs['Fac'], cr.inputs[0]); b.l(cr.outputs[0], p.inputs['Base Color'])
     p.inputs['Metallic'].default_value = 0.0; p.inputs['Roughness'].default_value = 0.62
     for k in ('Sheen Weight', 'Sheen'):
-        if k in p.inputs: p.inputs[k].default_value = 0.6; break
+        if k in p.inputs: p.inputs[k].default_value = 0.15; break
     bm = b.n('ShaderNodeBump', i_Strength=0.25); b.l(nz.outputs['Fac'], bm.inputs['Height']); b.l(bm.outputs[0], p.inputs['Normal'])
     b.l(p.outputs[0], b.out.inputs[0])
     ob.data.materials.clear(); ob.data.materials.append(b.m)
@@ -627,5 +628,5 @@ _shot_S18_v1 = shot_S18
 def shot_S18():
     _shot_S18_v1()
     for o in bpy.data.objects:
-        if o.type == 'MESH' and (o.name.startswith('buffalo') or o.name.startswith('bf')):
+        if o.type == 'MESH' and (o.name.startswith('buffalo') or o.name in ('bf2', 'bf3')):
             buffalo_hide(o)
