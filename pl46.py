@@ -704,6 +704,9 @@ def sparks(name, loc, f0, f1, count=500, vel=(0, 0, 4), rand=5.0, col=(1.0, 0.6,
     return em
 
 
+exec(open(os.path.join(HERE, 'rig46.py')).read())
+
+
 # ================================================================== SHOTS
 def shot_S01():
     """low tracking shot beside the wheels, 180 km/h, strong motion blur"""
@@ -1317,6 +1320,10 @@ def shot_S20():
 # ================================================================== main
 sc = reset()
 globals()['shot_' + SID]()
+for _o in list(bpy.data.objects):
+    if _o.name[:2] in ('bf', 'ws', 'eq') and _o.parent and _o.parent.name == 'TRAIN':
+        _k = int(_o.name[2:].split('_')[0]); _c = bpy.data.objects.get(f'car{_k:02d}')
+        if _c and _c.hide_render: _o.hide_render = True
 sc.frame_end = N
 if os.environ.get("DBG"): exec(open(os.environ["DBG"]).read())
 os.makedirs(OUT, exist_ok=True)

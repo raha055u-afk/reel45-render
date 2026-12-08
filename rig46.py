@@ -1,0 +1,378 @@
+# ================================================================== v2 RIG (exec'd inside pl46.py, overrides v1)
+# Real Sketchfab track (trk_parts: rail profile + fastenings, sleepers -> PSC concrete) laid in ballast,
+# Sketchfab passenger bogie (pbogie) with separated wheelsets that ROTATE from distance travelled (driver),
+# wheel tread sits exactly on rail head (rail top z = 0).
+SX, S = 1.85, 2.1                 # vb_a scale: length / width-height
+CAR0 = 19.65 * SX
+CARM = 13.0 * SX
+TL = 2 * CAR0 + 14 * CARM
+BODY_Z = 0.98                     # skirt bottom above rail top
+ZOFF = BODY_Z + 0.77 * S
+WR = 0.466                        # wheel tread radius (pbogie, metres)
+AXH = 1.331                       # half wheelbase
+RAIL_Y = 0.796                    # rail centre (trk_parts)
+TRK_Z = -0.186                    # shift so rail top = 0
+BALLAST_Z = -0.25                 # ballast crib level (sleepers -0.368..-0.192 embedded)
+_SRC = {}
+
+
+def bogie_x(k):
+    s, e = car_span(k)
+    if k == 0: return [9.0, CAR0 - 4.0]
+    if k == NCARS - 1: return [TL - CAR0 + 4.0, TL - 9.0]
+    return [s + 4.0, e - 4.0]
+
+
+def loose_parts(bm):
+    bm.verts.ensure_lookup_table(); seen = set(); out = []
+    for v in bm.verts:
+        if v.index in seen: continue
+        st = [v]; comp = []; seen.add(v.index)
+        while st:
+            a = st.pop(); comp.append(a)
+            for e in a.link_edges:
+                b = e.other_vert(a)
+                if b.index not in seen: seen.add(b.index); st.append(b)
+        out.append(comp)
+    return out
+
+
+def track_src():
+    if 'trk' in _SRC: return _SRC['trk']
+    o = joined('trk_parts')
+    me = o.data; me.transform(Matrix.Translation((0, 0, TRK_Z)))
+    conc = tex_pbr('psc', 'concrete_floor_worn_001', scale=1.6, tint=(0.82, 0.80, 0.77), bump=0.5)
+    me.materials.append(conc); ci = len(me.materials) - 1
+    rail = me.materials[0]
+    p = rail.node_tree.nodes.get('Principled BSDF')
+    if p: p.inputs['Specular IOR Level'].default_value = 0.6
+    bm = bmesh.new(); bm.from_mesh(me)
+    for part in loose_parts(bm):
+        zs = [v.co.z for v in part]; ys = [v.co.y for v in part]
+        if max(zs) < -0.18 and max(ys) - min(ys) > 2.0:
+            for f in {f for v in part for f in v.link_faces}: f.material_index = ci
+    # polished running band on rail head (thin strip on top face)
+    bm.to_mesh(me); bm.free()
+    head = mat_pbr('railhead', (0.62, 0.60, 0.58), rough=0.18, metal=1.0)
+    for s in (-1, 1):
+        hb = box(f'headsrc{s}', (4.0, 0.045, 0.004), (0, s * RAIL_Y, 0.0005), head)
+        bpy.ops.object.select_all(action='DESELECT'); hb.select_set(True); o.select_set(True)
+        bpy.context.view_layer.objects.active = o; bpy.ops.object.join()
+    o = bpy.context.view_layer.objects.active
+    o.location = (0, 0, -2000); o.hide_render = True; o.hide_viewport = True
+    _SRC['trk'] = o; return o
+
+
+def track(x0, x1, ty):
+    src = track_src(); n = int((x1 - x0) / 4.0) + 1
+    o = link(bpy.data.objects.new(f'trk{ty}', src.data)); o.location = (x0 + 2.0, ty, 0)
+    ar = o.modifiers.new('arr', 'ARRAY'); ar.count = n; ar.use_relative_offset = False
+    ar.use_constant_offset = True; ar.constant_offset_displace = (4.0, 0, 0)
+    return o
+
+
+def ohe_mast_src():
+    """H-beam mast + cantilever tube + stay + insulators + registration arm (Indian 25 kV style)"""
+    if 'mast' in _SRC: return _SRC['mast']
+    galv = mat_pbr('galv', (0.42, 0.43, 0.42), rough=0.5, metal=0.85)
+    ins = mat_pbr('insul', (0.42, 0.20, 0.08), rough=0.18, coat=0.6)
+    GZ = -1.3; H = 9.8; parts = []
+    parts.append(box('mf1', (0.02, 0.26, H), (0.13, 0, GZ + H / 2), galv))
+    parts.append(box('mf2', (0.02, 0.26, H), (-0.13, 0, GZ + H / 2), galv))
+    parts.append(box('mw', (0.26, 0.015, H), (0, 0, GZ + H / 2), galv))
+    parts.append(box('fnd', (0.7, 0.7, 0.5), (0, 0, GZ + 0.05), mat_pbr('fndc', (0.5, 0.48, 0.45), rough=0.9)))
+    # bracket tube (horizontal) and stay tube (diagonal) towards track (+y)
+    parts.append(cyl('brk', 0.04, 4.1, (0, 2.05, 6.55), (math.pi / 2, 0, 0), galv, 12))
+    st = curve_line('stay', [(0, 0.15, 7.9), (0, 3.4, 6.6)], 0.035, galv); parts.append(st)
+    for z in (6.55, 7.9):
+        for i in range(4):
+            parts.append(cyl('ins', 0.09, 0.035, (0, 0.25 + i * 0.07, z), (math.pi / 2, 0, 0), ins, 16))
+    parts.append(curve_line('reg', [(0, 3.2, 6.55), (0, 3.6, 5.62)], 0.022, galv))
+    parts.append(curve_line('reg2', [(0, 3.6, 5.62), (0, 3.95, 5.56)], 0.015, galv))
+    for p in parts:
+        if p.type == 'CURVE':
+            bpy.ops.object.select_all(action='DESELECT'); p.select_set(True); bpy.context.view_layer.objects.active = p
+            bpy.ops.object.convert(target='MESH')
+    parts = [bpy.data.objects[p.name] for p in parts]
+    bpy.ops.object.select_all(action='DESELECT')
+    for p in parts: p.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]; bpy.ops.object.join()
+    m = bpy.context.view_layer.objects.active; m.name = 'mast_src'
+    m.location = (0, 0, -2000); m.hide_render = True; m.hide_viewport = True
+    _SRC['mast'] = m; return m
+
+
+def env_real(x0=-1500, x1=1500, trees=220, second_track=True, masts=True, tree_ymax=900, road=True):
+    """track 1 at y=0, track 2 at y=5.3. rail top z=0, ground z=-1.3. Sketchfab track in ballast."""
+    GZ = -1.3
+    if os.environ.get('SMALL'):
+        x0, x1, trees = max(x0, -150), min(x1, 200), min(trees, 25)
+    g = plane('ground', 9000, 9000, (0, 0, GZ), field_material())
+    me = bpy.data.meshes.new('emb'); bm = bmesh.new()
+    prof = [(-10.5, GZ - 0.05), (-3.6, BALLAST_Z - 0.06), (-2.1, BALLAST_Z), (7.4, BALLAST_Z), (8.9, BALLAST_Z - 0.06), (15.8, GZ - 0.05)]
+    if not second_track:
+        prof = [(-8.5, GZ - 0.05), (-3.4, BALLAST_Z - 0.06), (-2.1, BALLAST_Z), (2.1, BALLAST_Z), (3.4, BALLAST_Z - 0.06), (8.5, GZ - 0.05)]
+    vs = [[bm.verts.new((x, y, z)) for (y, z) in prof] for x in (x0, x1)]
+    for i in range(len(prof) - 1): bm.faces.new((vs[0][i], vs[1][i], vs[1][i + 1], vs[0][i + 1]))
+    bm.to_mesh(me); bm.free()
+    emb = link(bpy.data.objects.new('emb', me))
+    assign(emb, tex_pbr('ballast', 'gravel_stones', scale=1.1, tint=(1.25, 1.18, 1.10), bump=1.2))
+    tracks = [0.0, 5.3] if second_track else [0.0]
+    for ty in tracks: track(x0, x1, ty)
+    if road:
+        plane('road', x1 - x0, 5.0, ((x0 + x1) / 2, -14.0, GZ + 0.03), tex_pbr('dirtroad', 'dry_mud_field_001', scale=0.2, tint=(0.95, 0.85, 0.72)))
+    if masts:
+        src = ohe_mast_src(); wire = mat_pbr('wire', (0.32, 0.22, 0.14), rough=0.35, metal=1.0)
+        n = int((x1 - x0) / 55)
+        for i in range(n):
+            x = x0 + i * 55
+            o = link(bpy.data.objects.new(f'mast{i}', src.data)); o.location = (x, -3.95, 0)
+            if second_track:
+                o2 = link(bpy.data.objects.new(f'mastb{i}', src.data)); o2.location = (x + 27, 5.3 + 3.95, 0); o2.rotation_euler = (0, 0, math.pi)
+        for ty in tracks:
+            cyl(f'contact{ty}', 0.0075, x1 - x0, ((x0 + x1) / 2, ty, 5.55), (0, math.pi / 2, 0), wire, 8)
+            cyl(f'messenger{ty}', 0.0095, x1 - x0, ((x0 + x1) / 2, ty, 6.55), (0, math.pi / 2, 0), wire, 8)
+            d = cyl(f'dropper{ty}', 0.004, 1.0, (x0, ty, 6.05), (0, 0, 0), wire, 6)
+            ar = d.modifiers.new('arr', 'ARRAY'); ar.count = int((x1 - x0) / 6.8); ar.use_relative_offset = False
+            ar.use_constant_offset = True; ar.constant_offset_displace = (6.8, 0, 0)
+    if trees:
+        src = joined('acacia', scale=1.0); src.location = (0, 0, -500)
+        for i in range(trees):
+            for _ in range(20):
+                x = random.uniform(x0, x1); y = random.choice([-1, 1]) * (24 + (tree_ymax - 24) * random.random() ** 2.2)
+                if abs(y - 2.6) > 22: break
+            instance(src, f'tree{i}', (x, y, GZ), (0, 0, random.uniform(0, 6.28)), random.uniform(0.7, 1.35))
+    return g
+
+
+def bogie_src():
+    """pbogie -> (frame object, wheelset object). frame: origin bogie centre at rail top. wheelset: origin = axle centre."""
+    if 'bog' in _SRC: return _SRC['bog']
+    ms = import_flat('pbogie')
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in ms: o.select_set(True)
+    bpy.context.view_layer.objects.active = ms[0]; bpy.ops.object.join()
+    fr = bpy.context.view_layer.objects.active; fr.name = 'bogie_frame'
+    me = fr.data
+    me.transform(Matrix.Rotation(math.pi / 2, 4, 'Z'))
+    me.transform(Matrix.Translation((0, 0, WR + 1.458)))       # tread bottom -> z 0
+    bm = bmesh.new(); bm.from_mesh(me)
+    rot_parts = []
+    for part in loose_parts(bm):
+        xs = [v.co.x for v in part]; ys = [v.co.y for v in part]; zs = [v.co.z for v in part]
+        cx = (min(xs) + max(xs)) / 2; cz = (min(zs) + max(zs)) / 2
+        ex = max(xs) - min(xs); ez = max(zs) - min(zs)
+        if abs(abs(cx) - AXH) < 0.015 and abs(cz - WR) < 0.015 and abs(ex - ez) < 0.03 and max(abs(y) for y in ys) <= 0.86:
+            rot_parts.append((cx, part))
+    # wheelset mesh from the +x axle
+    wbm = bmesh.new(); vmap = {}
+    for cx, part in rot_parts:
+        if cx < 0: continue
+        for v in part: vmap[v] = wbm.verts.new(v.co - Vector((AXH, 0, WR)))
+        for f in {f for v in part for f in v.link_faces}:
+            try:
+                nf = wbm.faces.new([vmap[v] for v in f.verts]); nf.material_index = f.material_index; nf.smooth = f.smooth
+            except Exception: pass
+    wme = bpy.data.meshes.new('wheelset'); wbm.to_mesh(wme); wbm.free()
+    for m in me.materials: wme.materials.append(m)
+    kill = [v for cx, part in rot_parts for v in part]
+    bmesh.ops.delete(bm, geom=kill, context='VERTS')
+    bm.to_mesh(me); bm.free()
+    ws = link(bpy.data.objects.new('wheelset_src', wme))
+    # materials: dark painted frame, bright machined wheels
+    for m in me.materials:
+        p = m.node_tree.nodes.get('Principled BSDF') if m.use_nodes else None
+        if not p: continue
+        c = p.inputs['Base Color'].default_value
+        lum = 0.3 * c[0] + 0.6 * c[1] + 0.1 * c[2]
+        p.inputs['Base Color'].default_value = (c[0] * 0.55 + 0.01, c[1] * 0.55 + 0.01, c[2] * 0.55 + 0.012, 1)
+        p.inputs['Roughness'].default_value = 0.45
+    wsteel = mat_pbr('wheelsteel', (0.5, 0.48, 0.46), rough=0.3, metal=1.0)
+    for i in range(len(wme.materials)):
+        if wme.materials[i].name.startswith(('krawedz', 'szary')) and not wme.materials[i].name.startswith('szary_matowy'):
+            wme.materials[i] = wsteel
+    for o in (fr, ws):
+        o.location = (0, 0, -2000); o.hide_render = True; o.hide_viewport = True
+    print('BOGIE rot parts', len(rot_parts), 'wheelset verts', len(wme.vertices))
+    _SRC['bog'] = (fr, ws); return fr, ws
+
+
+def wheel_driver(ob, tr):
+    fc = ob.driver_add('rotation_euler', 1); d = fc.driver; d.type = 'SCRIPTED'
+    v = d.variables.new(); v.name = 'x'; v.type = 'TRANSFORMS'
+    v.targets[0].id = tr; v.targets[0].transform_type = 'LOC_X'; v.targets[0].transform_space = 'WORLD_SPACE'
+    d.expression = f'x/{WR}'
+
+
+def prop_driver(ob, prop, src):
+    ob[prop] = 0.0
+    fc = ob.driver_add(f'["{prop}"]'); d = fc.driver; d.type = 'AVERAGE'
+    v = d.variables.new(); v.type = 'SINGLE_PROP'; v.targets[0].id = src; v.targets[0].data_path = f'["{prop}"]'
+
+
+def add_bogies(tr, cars, mode='real', xmat=None):
+    fr, ws = bogie_src()
+    if mode == 'xray' and xmat is not None:
+        frm = fr.data.copy(); wsm = ws.data.copy()
+        for me_ in (frm, wsm):
+            for i in range(len(me_.materials)): me_.materials[i] = xmat
+    else:
+        frm, wsm = fr.data, ws.data
+    und = mat_pbr('underslung', (0.035, 0.037, 0.04), rough=0.55, metal=0.3)
+    out = []
+    for k, c in enumerate(cars):
+        bxs = bogie_x(k)
+        for bx in bxs:
+            f = link(bpy.data.objects.new(f'bf{k}_{bx:.0f}', frm)); f.parent = tr; f.location = (bx, 0, 0)
+            grp = [f]
+            for dx in (-AXH, AXH):
+                w = link(bpy.data.objects.new(f'ws{k}_{bx:.0f}_{dx:+.0f}', wsm)); w.parent = tr; w.location = (bx + dx, 0, WR)
+                wheel_driver(w, tr); grp.append(w)
+            if mode == 'xray':
+                for o in grp: prop_driver(o, 'pw', c); prop_driver(o, 'rg', c)
+            out += grp
+        # underslung equipment between bogies
+        a, b = bxs[0] + AXH + 1.1, bxs[1] - AXH - 1.1
+        if b > a and mode == 'real':
+            L_ = b - a; n = max(1, int(L_ / 4.5))
+            for i in range(n):
+                seg = L_ / n
+                bx_ = box(f'eq{k}_{i}', (seg - 0.35, 2.45, 0.5 + 0.08 * (i % 2)), (a + seg * (i + 0.5), 0, BODY_Z - 0.2), und); bx_.parent = tr
+    return out
+
+
+def build_rake(mode='real', ncars=NCARS, bevel=True, nose_split=False):
+    """TRAIN empty (origin = nose tip at rail level, train points -X, moves -X). Sketchfab bogies with rotating wheels."""
+    global NCARS
+    objs = import_gltf('vb_a')
+    ms = [o for o in objs if o.type == 'MESH']
+    for o in ms:
+        mw = o.matrix_world.copy(); o.parent = None; o.matrix_world = mw
+    for o in objs:
+        if o.type != 'MESH': bpy.data.objects.remove(o)
+    ms = [o for o in ms if not (o.data.materials and o.data.materials[0] and o.data.materials[0].name == 'Material_14')]
+    for o in list(bpy.data.objects):
+        if o.type == 'MESH' and o.data.materials and o.data.materials[0] and o.data.materials[0].name == 'Material_14' and o not in ms:
+            bpy.data.objects.remove(o)
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in ms: o.select_set(True)
+    bpy.context.view_layer.objects.active = ms[0]; bpy.ops.object.join()
+    base = bpy.context.active_object
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    mats = vb_materials(mode) if mode == 'real' else xray_mats()
+    for i, m in enumerate(base.data.materials):
+        if m and m.name in mats: base.data.materials[i] = mats[m.name]
+        elif mode == 'xray': base.data.materials[i] = mats['Material_9']
+    me = base.data
+    pieces = [slice_mesh(me, None, CUTS[0], 'car_front'), slice_mesh(me, CUTS[0], CUTS[1], 'car_m1'),
+              slice_mesh(me, CUTS[1], CUTS[2], 'car_m2'), slice_mesh(me, CUTS[2], CUTS[3], 'car_m3')]
+    bpy.data.objects.remove(base)
+    for pm in pieces:
+        bm = bmesh.new(); bm.from_mesh(pm)
+        bmesh.ops.scale(bm, vec=(SX, S, S), verts=bm.verts)
+        bmesh.ops.translate(bm, verts=bm.verts, vec=(0, 0, ZOFF))
+        bm.to_mesh(pm); bm.free()
+        pm.shade_smooth()
+        try: pm.set_sharp_from_angle(angle=math.radians(35))
+        except Exception: pass
+    tr = empty('TRAIN')
+    NCARS = ncars
+    cars = []
+    for k in range(ncars):
+        if k == 0: me_k, loc, rz = pieces[0], (0, 0, 0), 0
+        elif k == ncars - 1: me_k, loc, rz = pieces[0], (car_span(k)[1], 0, 0), math.pi
+        else: me_k, loc, rz = pieces[1 + (k - 1) % 3], (car_span(k)[0], 0, 0), 0
+        o = link(bpy.data.objects.new(f'car{k:02d}', me_k)); o.location = loc; o.rotation_euler = (0, 0, rz); o.parent = tr
+        o['pw'] = 0.0; o['rg'] = 0.0
+        if bevel and k in (0, ncars - 1):
+            bv = o.modifiers.new('bev', 'BEVEL'); bv.width = 0.02; bv.segments = 2; bv.limit_method = 'ANGLE'; bv.harden_normals = False
+        cars.append(o)
+    tr['cars'] = [c.name for c in cars]
+    xm = mats.get('Material_14') if mode == 'xray' else None
+    add_bogies(tr, cars, mode, xm)
+    return tr, cars
+
+
+def auto_wheels(ob, root, min_d=0.5, max_cz=1.6, tol=0.02, ymax=None):
+    """split rotationally-symmetric loose parts (wheels/axles/discs, axis = Y) out of a mesh lying along X;
+    each axle becomes its own object (origin = axle centre) rotating from root's travel. returns list"""
+    me = ob.data; bm = bmesh.new(); bm.from_mesh(me)
+    mw = ob.matrix_world.copy()
+    groups = {}
+    for part in loose_parts(bm):
+        xs = [v.co.x for v in part]; ys = [v.co.y for v in part]; zs = [v.co.z for v in part]
+        cx = (min(xs) + max(xs)) / 2; cz = (min(zs) + max(zs)) / 2; ex = max(xs) - min(xs); ez = max(zs) - min(zs)
+        if cz > max_cz or ex < 0.04 or abs(ex - ez) > max(tol, 0.03 * ex): continue
+        if ymax and max(abs(y) for y in ys) > ymax: continue
+        key_ = (round(cx / 0.04), round(cz / 0.04))
+        groups.setdefault(key_, []).append((part, ex, cx, cz))
+    # merge neighbouring keys
+    axles = []
+    for k_, lst in groups.items():
+        for a in axles:
+            if abs(a['k'][0] - k_[0]) <= 1 and abs(a['k'][1] - k_[1]) <= 1: a['p'] += lst; break
+        else: axles.append({'k': k_, 'p': list(lst)})
+    axles = [a for a in axles if max(e for _, e, _, _ in a['p']) >= min_d]
+    out = []; kill = []
+    for i, a in enumerate(axles):
+        big = max(a['p'], key=lambda t: t[1]); cx, cz = big[2], big[3]; r = big[1] / 2
+        wbm = bmesh.new(); vmap = {}
+        for part, _, _, _ in a['p']:
+            for v in part: vmap[v] = wbm.verts.new(v.co - Vector((cx, 0, cz)))
+            for f in {f for v in part for f in v.link_faces}:
+                try:
+                    nf = wbm.faces.new([vmap[v] for v in f.verts]); nf.material_index = f.material_index; nf.smooth = f.smooth
+                except Exception: pass
+            kill += part
+        wme = bpy.data.meshes.new(f'{ob.name}_ax{i}'); wbm.to_mesh(wme); wbm.free()
+        for m in me.materials: wme.materials.append(m)
+        w = link(bpy.data.objects.new(f'{ob.name}_ax{i}', wme)); w.parent = ob
+        w.location = (cx, 0, cz)
+        fc = w.driver_add('rotation_euler', 1); d = fc.driver; d.type = 'SCRIPTED'
+        v = d.variables.new(); v.name = 'x'; v.type = 'TRANSFORMS'
+        v.targets[0].id = root; v.targets[0].transform_type = 'LOC_X'; v.targets[0].transform_space = 'WORLD_SPACE'
+        d.expression = f'x/{r:.4f}'
+        out.append((w, cx, cz, r))
+    bmesh.ops.delete(bm, geom=list(set(kill)), context='VERTS'); bm.to_mesh(me); bm.free()
+    print('AUTOWHEELS', ob.name, [(round(c, 2), round(z, 3), round(r, 3)) for _, c, z, r in out])
+    return out
+
+
+def wheel_floor(ws):
+    """lowest wheel tread (z of centre - radius) of a list from auto_wheels"""
+    return min(cz - r for _, _, cz, r in ws) if ws else 0.0
+
+
+def normal_train(x_start, speed, ncoach=10):
+    """WAP-7 loco + ICF coaches (Sketchfab), moving -X, rotating wheels on the rail head; returns root, loco"""
+    root = empty('NT')
+    loco = joined('wap7')
+    loco.data.transform(Matrix.Rotation(math.pi / 2, 4, 'Z'))
+    ws = auto_wheels(loco, root, min_d=0.7)
+    dz = -wheel_floor(ws) if ws else 0.0
+    loco.data.transform(Matrix.Translation((0, 0, dz)))
+    for w, *_ in ws: w.location.z += dz
+    bb = [v.co.x for v in loco.data.vertices]; front = min(bb)
+    loco.location = (-front, 0, 0); loco.parent = root
+    llen = max(bb) - front
+    co = joined('icoach', scale=1.65)
+    co.data.transform(Matrix.Rotation(math.pi / 2, 4, 'Z'))
+    xs = [v.co.x for v in co.data.vertices]; clen = max(xs) - min(xs)
+    co.data.transform(Matrix.Translation((-(max(xs) + min(xs)) / 2, 0, 0)))
+    cws = auto_wheels(co, root, min_d=0.6)
+    cdz = -wheel_floor(cws) if cws else 0.07
+    co.data.transform(Matrix.Translation((0, 0, cdz)))
+    for w, *_ in cws: w.location.z += cdz
+    x = llen + 0.6 + clen / 2
+    co.location = (x, 0, 0); co.parent = root
+    for i in range(1, ncoach):
+        c2 = instance(co, f'coach{i}', (x + i * (clen + 0.5), 0, 0), parent=root)
+        for w, cx, cz, r in cws:
+            w2 = link(bpy.data.objects.new(w.name + f'_{i}', w.data)); w2.parent = c2; w2.location = w.location.copy()
+            fc = w2.driver_add('rotation_euler', 1); d = fc.driver; d.type = 'SCRIPTED'
+            v = d.variables.new(); v.name = 'x'; v.type = 'TRANSFORMS'
+            v.targets[0].id = root; v.targets[0].transform_type = 'LOC_X'; v.targets[0].transform_space = 'WORLD_SPACE'
+            d.expression = f'x/{r:.4f}'
+    train_motion(root, x_start, speed)
+    print('NT loco len', round(llen, 2), 'coach len', round(clen, 2), 'loco dz', round(dz, 3), 'coach dz', round(cdz, 3))
+    return root, loco
