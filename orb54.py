@@ -164,7 +164,7 @@ def orb_cloud_mat(U):
     d4 = nt.new('ShaderNodeMath', operation='MULTIPLY', use_clamp=True); nt.ln(d3, d4); nt.ln(U['cl'], d4, 0, 1)
     # collision dust along the front
     dn = nt.new('ShaderNodeTexNoise', i_Scale=2.2, i_Detail=10.0, i_Roughness=0.62); nt.l.new(tc.outputs['Object'], dn.inputs['Vector'])
-    dr = nt.new('ShaderNodeMapRange', i_1=0.38, i_2=0.68); nt.ln(dn, dr)
+    dr = nt.new('ShaderNodeMapRange', i_1=0.32, i_2=0.62); nt.ln(dn, dr)
     du = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(dr, du); nt.l.new(mk.outputs['Alpha'], du.inputs[1])
     du2 = nt.new('ShaderNodeMath', operation='MULTIPLY', use_clamp=True); nt.ln(du, du2); nt.ln(U['dust'], du2, 0, 1)
     tot = nt.new('ShaderNodeMath', operation='ADD', use_clamp=True); nt.ln(d4, tot); nt.ln(du2, tot, 0, 1)
