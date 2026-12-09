@@ -16,7 +16,7 @@ def ev2_mat(kind, ez):
     rgn = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=1.6, i_3=0.0, i_4=1.0); nt.ln(rg, rgn)
     fn = nt.new('ShaderNodeTexNoise', i_Scale=14.0, i_Detail=8.0, i_Roughness=0.6); nt.l.new(pos, fn.inputs['Vector'])
     sw = nt.new('ShaderNodeMapRange', i_1=0.05, i_2=0.45, i_3=0.25, i_4=1.0); nt.ln(slope, sw)
-    d1 = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=float(os.environ.get('RGA', '0.07'))); nt.ln(rgn, d1); d1.inputs[2].default_value = 0.0
+    d1 = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=float(os.environ.get('RGA', '0.09'))); nt.ln(rgn, d1); d1.inputs[2].default_value = 0.0
     d2 = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.012); nt.ln(fn, d2); nt.ln(d1, d2, 0, 2)
     d3 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(d2, d3); nt.ln(sw, d3, 0, 1)
     dsp = nt.new('ShaderNodeDisplacement', i_Midlevel=0.03, i_Scale=1.0); nt.ln(d3, dsp, 0, 'Height')
@@ -45,7 +45,7 @@ def ev2_mat(kind, ez):
     bno = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.28, i_2=-0.14); nt.ln(bn, bno)
     sl2 = nt.new('ShaderNodeMath', operation='ADD'); nt.ln(slope, sl2); nt.ln(bno, sl2, 0, 1)
     sl2b = nt.new('ShaderNodeMath', operation='ADD'); nt.ln(sl2, sl2b); nt.ln(d3, sl2b, 0, 1)
-    sm1 = nt.new('ShaderNodeMapRange', i_1=float(os.environ.get('SN0', '0.30')), i_2=float(os.environ.get('SN1', '0.20'))); nt.ln(sl2b, sm1)
+    sm1 = nt.new('ShaderNodeMapRange', i_1=float(os.environ.get('SN0', '0.25')), i_2=float(os.environ.get('SN1', '0.16'))); nt.ln(sl2b, sm1)
     sa = nt.new('ShaderNodeMapRange', i_1=4.9, i_2=5.6); nt.ln(alt, sa)
     sm2 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(sm1, sm2); nt.ln(sa, sm2, 0, 1)
     ih = nt.new('ShaderNodeMapRange', i_1=0.55, i_2=0.78); nt.ln(lum, ih)
