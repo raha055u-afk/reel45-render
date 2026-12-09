@@ -48,6 +48,7 @@ def oimg(fn, nc=False):
     if fn not in OIMG:
         im = bpy.data.images.load(f'{OD}/{fn}', check_existing=True)
         if nc: im.colorspace_settings.name = 'Non-Color'
+        if 'mask' in fn: im.alpha_mode = 'CHANNEL_PACKED'
         OIMG[fn] = im
     return OIMG[fn]
 
@@ -146,36 +147,37 @@ def orb_cloud_mat(U):
     m, nt = mat_new('orb_clouds')
     uv = nt.new('ShaderNodeUVMap')
     mk = nt.new('ShaderNodeTexImage'); mk.image = oimg(f'A_mask{LOS}.png', True); nt.ln(uv, mk)
+    mk.image.alpha_mode = 'CHANNEL_PACKED'
     sc = nt.new('ShaderNodeSeparateColor'); nt.ln(mk, sc)
     hh = nt.new('ShaderNodeTexImage'); hh.image = oimg(f'A_h16{LOS}.png', True); nt.ln(uv, hh)
     hm_ = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=32767.5, i_2=-10000.0); nt.ln(hh, hm_)
     hi = nt.new('ShaderNodeMapRange', i_1=1500.0, i_2=3500.0, i_3=1.0, i_4=0.0); nt.ln(hm_, hi)
     tc = nt.new('ShaderNodeTexCoord')
-    big = nt.new('ShaderNodeTexNoise', i_Scale=0.045, i_Detail=5.0, i_Roughness=0.6); nt.l.new(tc.outputs['Object'], big.inputs['Vector'])
-    cov = nt.new('ShaderNodeMapRange', i_1=float(os.environ.get('CV0', '0.53')), i_2=float(os.environ.get('CV1', '0.70'))); nt.ln(big, cov)
-    ds = nt.new('ShaderNodeTexNoise', i_Scale=4.0, i_Detail=4.0); nt.l.new(tc.outputs['Object'], ds.inputs['Vector'])
-    dv = nt.new('ShaderNodeVectorMath', operation='SCALE', i_3=0.22)
-    try: dv.inputs['Scale'].default_value = 0.22
-    except Exception: pass
-    nt.l.new(ds.outputs['Color'], dv.inputs[0])
-    av = nt.new('ShaderNodeVectorMath', operation='ADD'); nt.l.new(tc.outputs['Object'], av.inputs[0]); nt.l.new(dv.outputs[0], av.inputs[1])
-    vo = nt.new('ShaderNodeTexVoronoi', i_Scale=1.7); nt.l.new(av.outputs[0], vo.inputs['Vector'])
-    puff = nt.new('ShaderNodeMapRange', i_1=0.62, i_2=0.12); nt.l.new(vo.outputs['Distance'], puff.inputs[0])
-    fn = nt.new('ShaderNodeTexNoise', i_Scale=22.0, i_Detail=10.0, i_Roughness=0.65); nt.l.new(tc.outputs['Object'], fn.inputs['Vector'])
-    fr = nt.new('ShaderNodeMapRange', i_1=0.32, i_2=0.62); nt.ln(fn, fr)
-    d0 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(cov, d0); nt.ln(puff, d0, 0, 1)
-    d1 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(d0, d1); nt.ln(fr, d1, 0, 1)
-    ob = nt.new('ShaderNodeMapRange', i_3=0.12, i_4=1.0); nt.l.new(sc.outputs[2], ob.inputs[0])
-    d2 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(d1, d2); nt.ln(ob, d2, 0, 1)
+    big = nt.new('ShaderNodeTexNoise', i_Scale=0.05, i_Detail=4.0, i_Roughness=0.55); nt.l.new(tc.outputs['Object'], big.inputs['Vector'])
+    n = nt.new('ShaderNodeTexNoise', i_Scale=float(os.environ.get('CSC', '0.4')), i_Detail=15.0, i_Roughness=0.7, i_Distortion=0.25)
+    nt.l.new(tc.outputs['Object'], n.inputs['Vector'])
+    v = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.35); nt.ln(big, v); nt.ln(n, v, 0, 2)
+    d = nt.new('ShaderNodeMapRange', i_1=float(os.environ.get('CT0', '0.72')), i_2=float(os.environ.get('CT1', '0.90'))); nt.ln(v, d)
+    ob = nt.new('ShaderNodeMapRange', i_3=0.15, i_4=1.0); nt.l.new(sc.outputs[2], ob.inputs[0])
+    d2 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(d, d2); nt.ln(ob, d2, 0, 1)
     d3 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(d2, d3); nt.ln(hi, d3, 0, 1)
     d4 = nt.new('ShaderNodeMath', operation='MULTIPLY', use_clamp=True); nt.ln(d3, d4); nt.ln(U['cl'], d4, 0, 1)
-    d5 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=1.6, use_clamp=True); nt.ln(d4, d5)
-    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=1.0); p.inputs['Base Color'].default_value = (0.95, 0.96, 0.98, 1)
+    # collision dust along the front
+    dn = nt.new('ShaderNodeTexNoise', i_Scale=2.2, i_Detail=10.0, i_Roughness=0.62); nt.l.new(tc.outputs['Object'], dn.inputs['Vector'])
+    dr = nt.new('ShaderNodeMapRange', i_1=0.38, i_2=0.68); nt.ln(dn, dr)
+    du = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(dr, du); nt.l.new(mk.outputs['Alpha'], du.inputs[1])
+    du2 = nt.new('ShaderNodeMath', operation='MULTIPLY', use_clamp=True); nt.ln(du, du2); nt.ln(U['dust'], du2, 0, 1)
+    tot = nt.new('ShaderNodeMath', operation='ADD', use_clamp=True); nt.ln(d4, tot); nt.ln(du2, tot, 0, 1)
+    den = nt.new('ShaderNodeMath', operation='ADD', i_1=1e-4); nt.ln(tot, den)
+    fr = nt.new('ShaderNodeMath', operation='DIVIDE', use_clamp=True); nt.ln(du2, fr); nt.ln(den, fr, 0, 1)
+    cm = nt.new('ShaderNodeMix', data_type='RGBA'); nt.l.new(fr.outputs[0], cm.inputs[0])
+    cm.inputs[6].default_value = (0.95, 0.96, 0.98, 1); cm.inputs[7].default_value = (0.62, 0.50, 0.36, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=1.0); nt.l.new(cm.outputs[2], p.inputs['Base Color'])
     p.inputs['Specular IOR Level'].default_value = 0.0
-    tl = nt.new('ShaderNodeBsdfTranslucent'); tl.inputs[0].default_value = (0.9, 0.92, 0.95, 1)
+    tl = nt.new('ShaderNodeBsdfTranslucent'); nt.l.new(cm.outputs[2], tl.inputs[0])
     m1 = nt.new('ShaderNodeMixShader', i_0=0.25); nt.ln(p, m1, 0, 1); nt.ln(tl, m1, 0, 2)
     tr = nt.new('ShaderNodeBsdfTransparent')
-    m2 = nt.new('ShaderNodeMixShader'); nt.ln(d5, m2); nt.ln(tr, m2, 0, 1); nt.ln(m1, m2, 0, 2)
+    m2 = nt.new('ShaderNodeMixShader'); nt.ln(tot, m2); nt.ln(tr, m2, 0, 1); nt.ln(m1, m2, 0, 2)
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(m2, o)
     m.blend_method = 'HASHED'
     return m
@@ -255,9 +257,10 @@ def sh_orb(kind):
     c = camera(float(os.environ.get('LENS', '34')), (0.05, 2000))
     IMP = 84
 
-    def setu(u, cl):
+    def setu(u, cl, dust=0.0):
         for n in UVAL['u']: n.outputs[0].default_value = u
         for n in UVAL['cl']: n.outputs[0].default_value = cl
+        for n in UVAL['dust']: n.outputs[0].default_value = dust
 
     def cam_ll(lat, lon, alt, tlat, tlon, roll=0.0, sh=None):
         loc = dirll(lat, lon, RE + alt); tgt = dirll(tlat, tlon, RE)
@@ -269,7 +272,7 @@ def sh_orb(kind):
         if kind == 'drift':
             p = lerp(0.0, 0.62, t)
             q = orb_rot(p); cl_, co_ = ll_of(q @ dirll(IC_LAT, IC_LON))
-            cam_ll(cl_ - lerp(10.5, 9.5, eio(t)), co_ + lerp(-2.5, 0.5, t), lerp(56.0, 42.0, eio(t)), cl_ + 1.0, co_ + 0.5)
+            cam_ll(cl_ - lerp(8.0, 7.5, eio(t)), co_ + lerp(-2.5, 0.5, t), lerp(58.0, 44.0, eio(t)), cl_ + 4.5, co_ + 0.5)
             c.data.lens = 26
             setu(0.0, 1.0)
         elif kind == 'collide':
@@ -279,17 +282,18 @@ def sh_orb(kind):
             if f >= IMP:
                 k = f - IMP; sh = shake(f, 0.30 * math.exp(-k / 6.0), 4, 3.0)
             tl = lerp(cl_ + 1.5, 27.0, eio(t))
-            tl = lerp(cl_ + 1.0, 27.0, eio(t))
-            cam_ll(tl - lerp(9.5, 7.0, eio(t)), lerp(co_ + 0.5, 83.5, eio(t)), lerp(42.0, 13.0, eio(t)), tl, lerp(co_ + 0.5, 84.0, eio(t)), sh=sh)
+            tl = lerp(cl_ + 4.5, 27.0, eio(t))
+            cam_ll(tl - lerp(12.0, 7.0, eio(t)), lerp(co_ + 0.5, 83.5, eio(t)), lerp(44.0, 13.0, eio(t)), tl, lerp(co_ + 0.5, 84.0, eio(t)), sh=sh)
             c.data.lens = lerp(26, 32, eio(t))
             u = 0.0 if f < IMP else 0.28 * ease((f - IMP) / 18.0)
-            setu(u, 0.8)
+            dust = 0.0 if f < IMP else 1.1 * ease((f - IMP) / 5.0)
+            setu(u, 0.8, dust)
         else:  # rise
             p = 1.0; q = orb_rot(1.0)
             u = lerp(0.28, 1.0, eio((f - 1) / 72.0))
-            cam_ll(lerp(20.5, 22.8, eio(t)), lerp(83.5, 85.5, eio(t)), lerp(7.0, 4.6, eio(t)), lerp(26.8, 27.4, t), lerp(84.5, 86.3, t))
+            cam_ll(lerp(20.5, 22.8, eio(t)), lerp(83.5, 85.5, eio(t)), lerp(7.0, 4.6, eio(t)), lerp(26.2, 26.9, t), lerp(84.5, 86.3, t))
             c.data.lens = 32
-            setu(u, 0.3)
+            setu(u, 0.3, 1.1 * (1 - ease(t / 0.55)))
         india.rotation_quaternion = q
         TRACK.setdefault('india', {})[f] = proj(q @ dirll(IC_LAT, IC_LON, RE + 0.5))
         TRACK.setdefault('impact', {})[f] = proj(dirll(28.0, 84.5, RE + 0.3))
@@ -301,8 +305,9 @@ def sh_orb(kind):
 def _vals(nt, UVAL):
     u = nt.new('ShaderNodeValue'); u.outputs[0].default_value = 0.0
     cl = nt.new('ShaderNodeValue'); cl.outputs[0].default_value = 1.0
-    UVAL.setdefault('u', []).append(u); UVAL.setdefault('cl', []).append(cl)
-    return {'u': u, 'cl': cl}
+    du = nt.new('ShaderNodeValue'); du.outputs[0].default_value = 0.0
+    UVAL.setdefault('u', []).append(u); UVAL.setdefault('cl', []).append(cl); UVAL.setdefault('dust', []).append(du)
+    return {'u': u, 'cl': cl, 'dust': du}
 
 
 _orig_mat_new = mat_new
