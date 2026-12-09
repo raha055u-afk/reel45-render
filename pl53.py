@@ -415,6 +415,10 @@ def sh_everest(kind):
         mt = terrain_mat('ev', haze=(0.62, 0.72, 0.88), hk=0.012, hs=0.9, sat=1.1, water=True, snowboost=0.0)
     else:
         mt = terrain_mat('ev', haze=(0.55, 0.5, 0.55), hk=0.02, hs=0.5, sat=1.1, water=water, snowboost=0.0)
+    if not water and os.environ.get('EV2', '1') == '1':
+        mt = ev2_mat(kind, ez)
+        hz = dict(dusk=((0.45, 0.42, 0.55), 0.012, 0.55)).get(kind, ((0.55, 0.5, 0.55), 0.02, 0.5))
+        add_haze(mt, *hz); ev2_setup(tob)
     tob.data.materials.append(mt)
     pk = TER['ev']['peak']
     if kind == 'dusk':
@@ -1378,6 +1382,7 @@ def slab_mat():
 
 
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'orb54.py')).read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ev54.py')).read())
 # ======================================================================= build + render
 BUILD = {'S01': lambda: sh_everest('hero'), 'S02': lambda: sh_everest('flood'), 'S03': sh_sea, 'S04': sh_fossil,
          'S05': lambda: sh_orb('drift'), 'S06': lambda: sh_orb('collide'), 'S07': lambda: sh_orb('rise'),
