@@ -818,17 +818,17 @@ def cloud_mat():
     return m
 
 
-def atmo_mat(sun_dir):
+def atmo_mat(sun_dir, pwr=3.0, kk=3.0):
     m, nt = mat_new('atmo')
     lw = nt.new('ShaderNodeLayerWeight', i_Blend=0.5)
-    pw = nt.new('ShaderNodeMath', operation='POWER', i_1=3.0); nt.l.new(lw.outputs['Facing'], pw.inputs[0])
+    pw = nt.new('ShaderNodeMath', operation='POWER', i_1=pwr); nt.l.new(lw.outputs['Facing'], pw.inputs[0])
     geo = nt.new('ShaderNodeNewGeometry')
     dt = nt.new('ShaderNodeVectorMath', operation='DOT_PRODUCT'); nt.l.new(geo.outputs['Normal'], dt.inputs[0])
     dt.inputs[1].default_value = tuple(sun_dir)
     lit = nt.new('ShaderNodeMapRange', i_1=-0.25, i_2=0.6, i_3=0.03, i_4=1.0); nt.l.new(dt.outputs['Value'], lit.inputs[0])
     mm = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(pw, mm); nt.ln(lit, mm, 0, 1)
     em = nt.new('ShaderNodeEmission', i_Color=(0.32, 0.6, 1.0, 1), i_Strength=3.0)
-    mm2 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=3.0); nt.ln(mm, mm2); nt.ln(mm2, em, 0, 'Strength')
+    mm2 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=kk); nt.ln(mm, mm2); nt.ln(mm2, em, 0, 'Strength')
     tr = nt.new('ShaderNodeBsdfTransparent')
     ad = nt.new('ShaderNodeAddShader'); nt.ln(tr, ad, 0, 0); nt.ln(em, ad, 0, 1)
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(ad, o)
@@ -1377,9 +1377,10 @@ def slab_mat():
     return m
 
 
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'orb54.py')).read())
 # ======================================================================= build + render
 BUILD = {'S01': lambda: sh_everest('hero'), 'S02': lambda: sh_everest('flood'), 'S03': sh_sea, 'S04': sh_fossil,
-         'S05': lambda: sh_globe('drift'), 'S06': lambda: sh_globe('collide'), 'S07': sh_strata,
+         'S05': lambda: sh_orb('drift'), 'S06': lambda: sh_orb('collide'), 'S07': lambda: sh_orb('rise'),
          'S08': lambda: sh_hima('fly'), 'S09': lambda: sh_hima('push'), 'S10': lambda: sh_everest('uplift'),
          'S11': lambda: sh_hima('quake'), 'S12': sh_cut, 'S13': lambda: sh_everest('dusk')}
 BUILD[SID]()
