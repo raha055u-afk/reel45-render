@@ -240,7 +240,7 @@ def note_mat(den, polymer=True):
     b.l(heat, burnt.inputs[0]); b.l(ct.outputs[0], burnt.inputs[6]); burnt.inputs[7].default_value = (0.62, 0.55, 0.45, 1)
     b.l(burnt.outputs[2], pr.inputs['Base Color']); b.l(bump.outputs[0], pr.inputs['Normal'])
     if polymer:
-        pr.inputs['Roughness'].default_value = 0.30; pr.inputs['Coat Weight'].default_value = 0.35
+        pr.inputs['Roughness'].default_value = 0.36; pr.inputs['Coat Weight'].default_value = 0.15
         pr.inputs['Coat Roughness'].default_value = 0.12
     else:
         pr.inputs['Roughness'].default_value = 0.82; pr.inputs['Sheen Weight'].default_value = 0.3
@@ -544,7 +544,7 @@ def water_mat():
 
 def shot_S05():
     """water drops bead on polymer"""
-    table(rot=0.9); key_lights(1.0)
+    table(hdri='artist_workshop', strength=0.4, rot=0.9); key_lights(1.0)
     n = Note('20'); n.place((0, 0, 0.0002), (0, 0, -0.25))
     wm = water_mat(); rng = np.random.RandomState(5)
     drops = []
@@ -556,7 +556,7 @@ def shot_S05():
         lx, ly = rng.uniform(-0.055, 0.055), rng.uniform(-0.026, 0.026)
         pos = n.ob.matrix_world @ Vector((lx, ly, 0))
         drops.append(dict(o=d, r=r, p=pos, tl=0.25 + i * 0.16 + rng.uniform(0, 0.08)))
-    cam = Cam(60, 4.5)
+    cam = Cam(55, 11.0)
     def upd(t):
         for d in drops:
             dt = t - d['tl']; r = d['r']
@@ -569,7 +569,7 @@ def shot_S05():
                 sz = 0.42 + 0.12 * k; sx = 1.35 - 0.15 * k
                 d['o'].scale = (r * sx, r * sx, r * sz); d['o'].location = d['p'] + Vector((0, 0, r * sz * 0.92 + 0.00008))
         u = ss(0, 3.4, t)
-        cam.set((0.075 - 0.02 * u, -0.13 + 0.03 * u, 0.075 - 0.02 * u), (0.005, 0.0, 0.002))
+        cam.set((0.06 - 0.02 * u, -0.10 + 0.025 * u, 0.11 - 0.025 * u), (0.008, 0.0, 0.002))
     UPD.append(upd)
 
 
@@ -610,7 +610,7 @@ def shot_S07():
 
 def shot_S08():
     """hard fold -> permanent crease (side, grazing light)"""
-    table(rot=4.0); key_lights(0.6)
+    table(hdri='artist_workshop', strength=0.35, rot=4.0); key_lights(0.7)
     area((-0.02, 0.22, 0.03), (-82, 0, 0), 0.08, 3, (1, 0.95, 0.88))
     n = Note('10'); n.place((0, 0, 0.0002), (0, 0, math.radians(90))); n.ob['cu'] = 0.5
     cam = Cam(50, 16.0)
@@ -619,7 +619,7 @@ def shot_S08():
         P = fold(n.P0, 0.0, a); cr = ss(0.55, 0.65, t); P = ridge(P, 0.0, cr * 1.2)
         n.set(P); n.ob['crease'] = cr * 1.2
         u = ss(0, 2.6, t)
-        cam.set((0.13 - 0.03 * u, -0.07 + 0.01 * u, 0.06 - 0.015 * u), (0.0, 0.01, 0.004))
+        cam.set((0.12 - 0.03 * u, -0.07 + 0.01 * u, 0.085 - 0.015 * u), (0.0, 0.01, 0.004))
     UPD.append(upd)
 
 
