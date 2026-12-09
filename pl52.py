@@ -693,8 +693,11 @@ def shot_S11():
 
 def phone(loc, yaw, screen_imgs):
     s = 0.1625
-    root, objs = import_whole('iphone', loc, (math.radians(90), 0, yaw), s, hide=('Logo',))
+    root, objs = import_whole('iphone', loc, (math.radians(90), 0, yaw + math.pi), s, hide=('Logo',))
     m, tex = mat_emis_img('Screen', screen_imgs[0], 1.4, gloss=False)
+    nt = m.node_tree; tc = nt.nodes.new('ShaderNodeTexCoord'); mp = nt.nodes.new('ShaderNodeMapping')
+    mp.inputs['Location'].default_value = (0, 1, 0); mp.inputs['Scale'].default_value = (1, -1, 1)
+    nt.links.new(tc.outputs['UV'], mp.inputs[0]); nt.links.new(mp.outputs[0], tex.inputs[0])
     for o in objs:
         if 'Wallpaper' in o.name:
             o.data.materials.clear(); o.data.materials.append(m)
@@ -715,7 +718,7 @@ def shot_S12():
         tex.image = ims[int(t * 4) % 4]
         ring = (t % 1.4) < 0.9
         jit = Vector((0.0006 * math.sin(t * 190), 0.0006 * math.cos(t * 230), 0)) if ring else Vector()
-        root.location = base + jit; root.rotation_euler = (math.radians(90), 0, 0.12 + (0.01 * math.sin(t * 170) if ring else 0))
+        root.location = base + jit; root.rotation_euler = (math.radians(90), 0, math.pi + 0.12 + (0.01 * math.sin(t * 170) if ring else 0))
         red.data.energy = 0.0
         u = ss(0, 7.0, t)
         cam.set((0.05 - 0.03 * u, -0.22 + 0.10 * u, 0.24 - 0.11 * u), (0.015, 0.0, 0.0))
@@ -885,7 +888,7 @@ def shot_S16():
         st = 0 if t < 0.7 else 1 if t < 2.4 else 2 if t < 3.6 else 3
         tex.image = ims[st]
         u = ss(0, 6.4, t)
-        cam.set((0.02, -0.20 + 0.06 * u, 0.30 - 0.06 * u), (0.0, 0.005, 0.0), roll=0.0)
+        cam.set((0.02 - 0.005 * u, -0.19 + 0.075 * u, 0.29 - 0.085 * u), (0.0, 0.005, 0.0), roll=0.0)
         TRACK['phone'] = Vector((0, 0, 0))
     UPD.append(upd)
 
