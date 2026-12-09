@@ -1410,6 +1410,6 @@ elif MODE == 'anim':
     json.dump(TRACK, open(f'{OUT}/track_{SID}_{f0}.json', 'w'))
 elif MODE == 'track':
     for fr in range(1, NF + 1):
-        S.frame_set(fr); UPD(fr)
+        S.frame_set(fr); UPD(fr); bpy.context.view_layer.update(); UPD(fr)
     json.dump(TRACK, open(f'{OUT}/track_{SID}.json', 'w'))
 print('PLDONE')
