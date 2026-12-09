@@ -388,7 +388,7 @@ def cloud_layer(z, size, scale=3.0, dens=0.5, seed=0.0, name='cl', col=(1, 1, 1)
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(mx, o)
     m.blend_method = 'HASHED'
     ob.data.materials.append(m)
-    ob.visible_shadow = True
+    ob.visible_shadow = False
     return ob, n
 
 
@@ -508,7 +508,7 @@ def sh_everest(kind):
         elif kind == 'dusk':
             a = math.radians(lerp(214, 200, eio(t))); d = lerp(9.5, 7.8, eio(t)); h = lerp(8.0, 8.6, eio(t))
             look(c, (math.sin(a) * d, math.cos(a) * d, h), (0, 0, pk - 0.4))
-            c.data.lens = 32
+            c.data.lens = 29
             S.world.node_tree.nodes['Background'].inputs[1].default_value = lerp(0.2, 0.1, t)
             sn.data.energy = lerp(10.0, 5.0, t)
         if f == 1 or MODE == 'track':
@@ -1161,7 +1161,7 @@ def sh_hima(kind):
             c.data.lens = 28
         else:
             look(c, (lerp(-30, -10, eio(t)), lerp(-400, -370, eio(t)), lerp(720, 680, eio(t))), (0, lerp(-30, -20, t), 0))
-            c.data.lens = 30
+            c.data.lens = 38
             for a, x, k in extra['arrows']:
                 ph = (t * 1.8 + k * 0.33) % 1.0
                 y = lerp(-330, -200, ease(ph)) ; a.location = (x, y, 30)
