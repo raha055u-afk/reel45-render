@@ -679,7 +679,7 @@ def sh_4d():
     tm = emission_mat('tess', (0.3, 0.9, 1.0), 0.0); tme = [n for n in tm.node_tree.nodes if n.type == 'EMISSION'][0]
     tme_cyl = []
     for k in range(32):
-        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.012, depth=1.0)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.008, depth=1.0)
         o = bpy.context.object; o.data.materials.append(tm); o.visible_shadow = False; tme_cyl.append(o)
     TC = Vector(CEN)
     c = camera(45)
@@ -703,7 +703,7 @@ def sh_4d():
         # tesseract
         ta = 0 if f < FT else (f - FT) / 25.0
         P, E = tesseract(ta * 1.1 + 0.4, ta * 0.5 + 0.3, sc=1.7)
-        tme.inputs[1].default_value = 3.0 * ease((f - FT - 8) / 20)
+        tme.inputs[1].default_value = 1.6 * ease((f - FT - 8) / 20)
         for o, (i, j) in zip(tme_cyl, E):
             a = Vector(P[i]) + TC; b = Vector(P[j]) + TC; d = b - a
             o.location = (a + b) / 2; o.rotation_euler = d.to_track_quat('Z', 'Y').to_euler(); o.scale = (1, 1, d.length)
@@ -717,6 +717,7 @@ def sh_cta():
     global UPD
     studio(0.6, warm=1.2); bokeh(seed=9)
     bpy.data.objects['rimO'].visible_glossy = False
+    bpy.data.objects['key'].visible_glossy = False
     kb = kb_object(); gm = glass_mat('glass', rim_s=0.5, flow=True); kb.data.materials.append(gm)
     wm = emission_mat('wire', (0.25, 0.95, 1.0), 0.25); wire_object(mat=wm, thick=0.004)
     bpy.ops.mesh.primitive_plane_add(size=40, location=(0, 0, 0.0))
