@@ -1615,7 +1615,7 @@ if MODE == "still":
         render_frame(fr)
 elif MODE == 'anim':
     f0 = int(os.environ.get('FR0', 1)); f1 = int(os.environ.get('FR1', NF))
-    for fr in range(f0, f1 + 1):
+    for fr in range(f0, f1 + 1, int(os.environ.get('FSTEP', '1'))):
         render_frame(fr)
 elif MODE == 'track':
     for fr in range(1, NF + 1):
