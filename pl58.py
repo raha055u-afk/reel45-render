@@ -724,9 +724,10 @@ ROCKS = {}
 def rock_mat(name='rockscan', tint=(1, 1, 1), tilak=False):
     m, nt = mat_new(name)
     tc = nt.new('ShaderNodeTexCoord')
-    bc = nt.new('ShaderNodeTexImage'); bc.image = img(f'{A}/models/rocks/textures/rocks_01_baseColor.jpeg'); nt.l.new(tc.outputs['UV'], bc.inputs[0])
-    nm = nt.new('ShaderNodeTexImage'); nm.image = img(f'{A}/models/rocks/textures/rocks_01_normal.jpeg', nc=True); nt.l.new(tc.outputs['UV'], nm.inputs[0])
-    nmap = nt.new('ShaderNodeNormalMap', i_Strength=1.0); nt.l.new(nm.outputs['Color'], nmap.inputs['Color'])
+    mp = nt.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (0.45, 0.45, 0.45); nt.l.new(tc.outputs['Object'], mp.inputs[0])
+    bc = nt.new('ShaderNodeTexImage'); bc.image = img(f'{A}/models/rocks/textures/rocks_01_baseColor.jpeg'); bc.projection = 'BOX'; bc.projection_blend = 0.3; nt.ln(mp, bc)
+    nn_ = noise_node(nt, tc.outputs['Object'], 9.0, 8, 0.6); vv_ = nt.new('ShaderNodeTexVoronoi', i_Scale=3.0); nt.l.new(tc.outputs['Object'], vv_.inputs['Vector'])
+    nmap = nt.new('ShaderNodeBump', i_Strength=0.6, i_Distance=0.03); nt.l.new(mth(nt, 'ADD', nn_.outputs['Fac'], mth(nt, 'MULTIPLY', vv_.outputs['Distance'], 0.6)), nmap.inputs['Height'])
     col = mixc(nt, 1.0, bc.outputs['Color'], tint, 'MULTIPLY')
     # desaturate toward grey granite
     hsv = nt.new('ShaderNodeHueSaturation', i_Saturation=0.4, i_Value=1.25); nt.l.new(col, hsv.inputs['Color']); col = hsv.outputs[0]
@@ -737,13 +738,13 @@ def rock_mat(name='rockscan', tint=(1, 1, 1), tilak=False):
         d.inputs[1].default_value = (0.0, -2.2, 1.6); d.name = 'tilakc'
         rr = valnode(nt, 'tilakr', 0.3)
         nn = noise_node(nt, tc.outputs['Object'], 6.0, 4)
-        dd = mth(nt, 'ADD', mth(nt, 'DIVIDE', d.outputs['Value'], rr), mth(nt, 'MULTIPLY', nn.outputs['Fac'], 0.5))
+        dd = mth(nt, 'ADD', mth(nt, 'DIVIDE', d.outputs['Value'], rr), mth(nt, 'MULTIPLY', nn.outputs['Fac'], 1.3))
         msk = mrange(nt, dd, 1.2, 1.0)
         tv = valnode(nt, 'tilak', 1.0)
         msk = mth(nt, 'MULTIPLY', msk, tv)
-        col = mixc(nt, msk, col, (0.55, 0.035, 0.01))
+        col = mixc(nt, mth(nt, 'MULTIPLY', msk, 0.85), col, (0.45, 0.03, 0.01))
         msk2 = mth(nt, 'MULTIPLY', mrange(nt, dd, 1.75, 1.55), mth(nt, 'SUBTRACT', 1.0, mrange(nt, dd, 1.35, 1.25)))
-        col = mixc(nt, mth(nt, 'MULTIPLY', msk2, tv), col, (0.75, 0.3, 0.02))
+        col = mixc(nt, mth(nt, 'MULTIPLY', msk2, mth(nt, 'MULTIPLY', tv, 0.7)), col, (0.7, 0.32, 0.04))
     wv = valnode(nt, 'wet', 0.0)
     col = mixc(nt, wv, col, mixc(nt, 1.0, col, (0.6, 0.6, 0.6), 'MULTIPLY'))
     bsdf = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.78); nt.l.new(col, bsdf.inputs['Base Color'])
@@ -754,24 +755,41 @@ def rock_mat(name='rockscan', tint=(1, 1, 1), tilak=False):
     return m
 
 
+def proc_rock(name, seed, sub=5, ncut=9, rough=0.12):
+    """faceted granite boulder (unit size ~2, bottom flattened)"""
+    me = bpy.data.meshes.new(name); bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=1.0); bm.to_mesh(me); bm.free()
+    V = np.zeros(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3)
+    rs = np.random.RandomState(seed)
+    V *= np.array([1.0, rs.uniform(0.7, 0.9), rs.uniform(0.55, 0.75)], np.float32)
+    # angular facets: clip by random planes
+    for k in range(ncut):
+        n = rs.normal(size=3); n[2] *= 0.6; n /= np.linalg.norm(n)
+        d = rs.uniform(0.62, 0.85)
+        h = V @ n - d
+        m = h > 0
+        V[m] -= np.outer(h[m] * rs.uniform(0.75, 0.95), n)
+    # bumpy surface noise
+    nrm = V / np.linalg.norm(V, axis=1, keepdims=True)
+    f = np.zeros(len(V), np.float32)
+    for o, (sc, amp) in enumerate(((1.6, 0.6), (3.5, 0.3), (8.0, 0.12), (18.0, 0.05))):
+        f += amp * (wnoise(V[:, 0] * sc + V[:, 2] * 0.7 * sc, V[:, 1] * sc - V[:, 2] * 0.4 * sc, seed * 7 + o) - 0.5)
+    V += nrm * f[:, None] * rough * 2
+    zmin = V[:, 2].min(); flat = zmin + 0.18 * (V[:, 2].max() - zmin)
+    V[:, 2] = np.where(V[:, 2] < flat, flat - (flat - V[:, 2]) * 0.15, V[:, 2])
+    V[:, 2] -= V[:, 2].min()
+    me.vertices.foreach_set('co', V.ravel()); me.update()
+    o = bpy.data.objects.new(name, me); link(o)
+    o.data.polygons.foreach_set('use_smooth', np.ones(len(o.data.polygons), bool))
+    return o
+
+
 def load_rocks():
     if ROCKS: return ROCKS
-    objs = import_gltf(f'{A}/models/rocks/scene.gltf')
-    ms = [o for o in objs if o.type == 'MESH']
-    o = ms[0]
-    bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
-    bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM')
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.separate(type='LOOSE'); bpy.ops.object.mode_set(mode='OBJECT')
-    parts = [p for p in bpy.data.objects if p.type == 'MESH' and (p == o or p.name.startswith(o.name))]
-    parts = sorted(parts, key=lambda p: -len(p.data.polygons))
-    for i, p in enumerate(parts):
-        bpy.ops.object.select_all(action='DESELECT'); p.select_set(True); bpy.context.view_layer.objects.active = p
-        bpy.ops.object.origin_set(type='ORIGIN_GEOMETRY', center='BOUNDS')
-        p.location = (0, 0, -5000 - i * 20); p.name = f'rock{i}'
-        ROCKS[i] = p
-    for p in objs:
-        if p.type != 'MESH' and p.name in bpy.data.objects: bpy.data.objects.remove(p, do_unlink=True)
+    ROCKS[0] = proc_rock('rock0', 11, 6, 11, 0.1)
+    for i in range(1, 6):
+        ROCKS[i] = proc_rock(f'rock{i}', 20 + i, 4, 12 + 2 * i, 0.16)
+    for i, p in ROCKS.items(): p.location = (0, 0, -5000 - i * 20)
     MATS['rock'] = rock_mat()
     for p in ROCKS.values(): p.data.materials.clear(); p.data.materials.append(MATS['rock'])
     return ROCKS
@@ -783,11 +801,10 @@ def bhim_shila(loc=(0, 14.0, 0.0), rotz=0.0, tilak=False):
     b = src.copy(); b.data = src.data.copy(); link(b)
     dims = src.dimensions.copy()
     co = np.zeros(len(b.data.vertices) * 3, np.float32); b.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
-    co[:, 2] -= co[:, 2].min() + 0.08 * dims.z; b.data.vertices.foreach_set('co', co.ravel()); b.data.update()
-    # target: ~9 m long (x), 6 m deep, 4.2 m tall
-    s = 9.0 / max(dims.x, dims.y)
-    b.scale = (s, s * 1.0, s * 4.2 / max(dims.z * s, 0.1) * s / s)
-    b.scale = (s, s, 5.5 / dims.z)
+    s = 8.5 / max(dims.x, dims.y)
+    co *= np.array([s, s, 4.6 / dims.z], np.float32)
+    co[:, 2] -= 0.35
+    b.data.vertices.foreach_set('co', co.ravel()); b.data.update(); b.scale = (1, 1, 1)
     if dims.y > dims.x: rotz += math.pi / 2
     b.rotation_euler = (0, 0, rotz)
     b.location = loc
@@ -820,9 +837,9 @@ def scatter_rocks(target, density_attr, density=0.02, scale=(0.4, 2.2), name='rs
     ip = N.new('GeometryNodeInstanceOnPoints'); ip.inputs['Pick Instance'].default_value = True
     ri = N.new('FunctionNodeRandomValue'); ri.data_type = 'INT'; ri.inputs['Min'].default_value = 0; ri.inputs['Max'].default_value = len(protos) - 1
     rr = N.new('FunctionNodeRandomValue'); rr.data_type = 'FLOAT_VECTOR'
-    rr.inputs['Max'].default_value = (3.14, 3.14, 6.28); rr.inputs['Min'].default_value = (0, 0, 0)
+    rr.inputs['Max'].default_value = (0.35, 0.35, 6.28); rr.inputs['Min'].default_value = (0, 0, 0)
     rs = N.new('FunctionNodeRandomValue'); rs.data_type = 'FLOAT'; rs.inputs[2].default_value = scale[0]; rs.inputs[3].default_value = scale[1]
-    pw = N.new('ShaderNodeMath'); pw.operation = 'POWER'; pw.inputs[1].default_value = 2.2; L.new(rs.outputs[1], pw.inputs[0])
+    pw = N.new('ShaderNodeMath'); pw.operation = 'POWER'; pw.inputs[1].default_value = 3.0; L.new(rs.outputs[1], pw.inputs[0])
     L.new(dp.outputs['Points'], ip.inputs['Points']); L.new(ci.outputs[0], ip.inputs['Instance'])
     L.new(ri.outputs[2], ip.inputs['Instance Index']); L.new(rr.outputs[0], ip.inputs['Rotation']); L.new(pw.outputs[0], ip.inputs['Scale'])
     jg = N.new('GeometryNodeJoinGeometry')
@@ -1359,7 +1376,7 @@ def env(kind='storm', town=True, town_mode='2013', temple=True, flood=False, flo
             if ob is ter: d *= np.clip((co[:, 1] - 300) / 200, 0, 1) * np.clip((1930 - co[:, 1]) / 40, 0, 1)
             else: d *= (np.abs(co[:, 0]) > 30) | (co[:, 1] > 45) | (co[:, 1] < -50)
             at = me.attributes.new('rk', 'FLOAT', 'POINT'); at.data.foreach_set('value', d.astype(np.float32))
-            scatter_rocks(ob, 'rk', 0.012 if ob is ter else 0.02, (0.5, 1.9) if ob is ter else (0.4, 1.4), name='rs' + ob.name)
+            scatter_rocks(ob, 'rk', 0.0045 if ob is ter else 0.007, (0.5, 1.9) if ob is ter else (0.4, 1.4), name='rs' + ob.name)
     if temple: R['temple'] = build_temple()
     if town: R['town'] = build_town(5, town_mode)
     if flood: R['flood'] = build_flood(obst_a=OB_A, obst_b=OB_B, **(flood_kw or {}))
@@ -1676,15 +1693,15 @@ def sh_shila():
     # tilak on the south face (towards the temple / devotees)
     nt_ = bpy.data.materials['rocktilak'].node_tree
     d = B.data; co = np.zeros(len(d.vertices) * 3, np.float32); d.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
-    dl = B.rotation_euler.to_matrix().inverted() @ Vector((0, -1, 0.15))
+    dl = B.rotation_euler.to_matrix().inverted() @ Vector((-1, -0.5, 0.1))
     zr = co[:, 2].max(); band = (co[:, 2] > 0.35 * zr) & (co[:, 2] < 0.6 * zr)
     cand = co[band]; k = int(np.argmax(cand @ np.array(dl, np.float32)))
     nt_.nodes['tilakc'].inputs[1].default_value = tuple(float(v) for v in cand[k])
-    nt_.nodes['tilakr'].outputs[0].default_value = 0.13 * float(max(np.ptp(co[:, 0]), np.ptp(co[:, 1])))
+    nt_.nodes['tilakr'].outputs[0].default_value = 0.08 * float(max(np.ptp(co[:, 0]), np.ptp(co[:, 1])))
     c = camera(30, (0.3, 80000))
     def upd(f):
-        campath(c, f, [(1, (-7.5, 13.5, 2.4), (0, 23, 2.6), 30), (55, (-12, 9, 4.5), (0, 22, 3.5), 28),
-                       (130, (95, -470, 150), (0, 40, 8), 24)], ease_all=None, clearance=1.2)
+        campath(c, f, [(1, (-16, 19, 2.2), (0, 23, 2.4), 30), (55, (-22, 13, 5), (0, 21, 3.5), 28), (95, (-48, -25, 42), (0, 0, 10), 24),
+                       (130, (62, -200, 62), (0, 0, 10), 24)], ease_all=None, clearance=1.2)
         trk('boulder', f, (B_POS[0], B_POS[1] - 2.5, 3.2)); trk('temple', f, T_TOP)
     UPD = upd
 
@@ -1770,7 +1787,7 @@ def sh_moraine():
         Vw = [(-65, -19.7, 0), (0, -19.7, 0), (xr, -19.7, level), (-65, -19.7, level), (-65, 19.7, 0), (0, 19.7, 0), (xr, 19.7, level), (-65, 19.7, level)]
         water.data.vertices.foreach_set('co', np.array(Vw, np.float32).ravel()); water.data.update()
     def upd(f):
-        look(c, (-20 + 6 * eio(f / 93), -330 + 15 * eio(f / 93), 40), (-28, 0, 14))
+        look(c, (85 - 8 * eio(f / 93), -150 + 12 * eio(f / 93), 62), (-8, 0, 10))
         lv = 16 + 9 * eio((f - 10) / 60.0)
         set_water(lv)
         trk('dam', f, (30, -20, 31)); trk('damface', f, (6, -20, 12)); trk('lvl', f, (-30, -20, lv)); trk('lvl0', f, (-30, -20, 16))
