@@ -1700,7 +1700,7 @@ def sh_shila():
     nt_.nodes['tilakr'].outputs[0].default_value = 0.08 * float(max(np.ptp(co[:, 0]), np.ptp(co[:, 1])))
     c = camera(30, (0.3, 80000))
     def upd(f):
-        campath(c, f, [(1, (-16, 19, 2.2), (0, 23, 2.4), 30), (55, (-22, 13, 5), (0, 21, 3.5), 28), (95, (-48, -25, 42), (0, 0, 10), 24),
+        campath(c, f, [(1, (-16, 19, 2.2), (0, 23, 2.4), 30), (75, (-24, 12, 5.5), (0, 21, 3.5), 28), (105, (-50, -25, 42), (0, 0, 10), 24),
                        (130, (62, -200, 62), (0, 0, 10), 24)], ease_all=None, clearance=1.2)
         trk('boulder', f, (B_POS[0], B_POS[1] - 2.5, 3.2)); trk('temple', f, T_TOP)
     UPD = upd
