@@ -30,6 +30,7 @@ S.cycles.max_bounces = 6
 S.cycles.diffuse_bounces = 3
 S.cycles.glossy_bounces = 3
 S.cycles.transmission_bounces = 6
+S.cycles.transparent_max_bounces = 24
 S.cycles.volume_bounces = 1
 S.cycles.caustics_reflective = False
 S.cycles.caustics_refractive = False
@@ -696,7 +697,7 @@ def cold_lines():
             out.append(tuple(q.normalized() * h))
         COLDPTS.append(out[::3] + [out[-1]])
         m = flow_mat(f'cold{i}', (0.12, 0.5, 1.0), 2.6, f'cph{i}', f'cal{i}')
-        objs.append(curve_obj(f'cold{i}', out, 0.0058, m))
+        ob_ = curve_obj(f'cold{i}', out, 0.0058, m); ob_.hide_render = True; objs.append(ob_)
     return objs
 
 
