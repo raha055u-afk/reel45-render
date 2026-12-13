@@ -667,6 +667,9 @@ COLD = [  # lat/lon control points: siberia/central asia -> over himalaya -> nor
 ]
 
 
+COLDPTS = []
+
+
 def cold_lines():
     objs = []
     for i, cp in enumerate(COLD):
@@ -685,6 +688,7 @@ def cold_lines():
         for k, q in enumerate(pts):
             h = 1.005 + 0.005 * math.sin(math.pi * k / (n - 1))
             out.append(tuple(q.normalized() * h))
+        COLDPTS.append(out[::3] + [out[-1]])
         m = flow_mat(f'cold{i}', (0.12, 0.5, 1.0), 2.6, f'cph{i}', f'cal{i}')
         objs.append(curve_obj(f'cold{i}', out, 0.0058, m))
     return objs
@@ -716,7 +720,7 @@ def sh_india(kind):
             orbit(c, lerp(21, 23, t), lerp(77, 79, t), lerp(1.85, 1.68, t), tgt_ll=(lerp(37, 34, t), 79), tgt_r=0.97)
             sun_to(R, (45, 60)); setv('snowthr', 0.92); setv('isnow', 0.6)
             for i in range(len(COLD)):
-                setv(f'cph{i}', f * 0.022 + i * 0.13); setv(f'cal{i}', ease((f - 4 - i * 3) / 20))
+                setv(f'cph{i}', f * 0.022 + i * 0.13); setv(f'cal{i}', 0.0)
             setv('indcold', 0.22 * ease((f - 50) / 40))
         elif kind == 'S11':
             orbit(c, lerp(23, 21, t), lerp(79, 80, t), lerp(1.68, 1.62, t), tgt_ll=(lerp(34, 30, t), lerp(79, 80, t)), tgt_r=0.97)
@@ -724,7 +728,7 @@ def sh_india(kind):
             fade = 1 - 0.85 * ease((f - 25) / 55)
             for i in range(len(COLD)):
                 setv(f'cph{i}', (f + 125) * 0.022 * lerp(1, 0.35, ease((f - 25) / 55)) + i * 0.13)
-                setv(f'cal{i}', fade if i % 3 else fade * 0.6)
+                setv(f'cal{i}', 0.0)
             setv('indcold', 0.22 * (1 - ease((f - 25) / 40)))
             setv('indwarm', 0.55 * ease((f - 60) / 50))
         else:  # S12 india warm cities then pull back to globe (loop)
@@ -735,6 +739,8 @@ def sh_india(kind):
             setv('indwarm', 0.55 + 0.1 * math.sin(f * 0.2)); setv('cityA', ease((f - 4) / 18) * (0.85 + 0.15 * math.sin(f * 0.35)))
             setv('indoutA', 1 - 0.7 * pb)
             for nm, (la_, lo_) in CITIES.items(): trk(nm, f, dirll(la_, lo_, 1.003))
+        for i, pl in enumerate(COLDPTS):
+            for k, q in enumerate(pl): trk(f'cl{i}_{k}', f, q)
         trk('delhi', f, dirll(28.61, 77.21)); trk('hima', f, dirll(32.5, 78)); trk('siberia', f, dirll(56, 80))
         trk('india_c', f, dirll(22, 79))
     UPD = upd
