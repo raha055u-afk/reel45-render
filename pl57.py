@@ -220,7 +220,11 @@ def proj(p):
 
 
 def trk(key, f, p):
-    TRACK.setdefault(key, {})[f] = proj(p)
+    v = proj(p); P = Vector(p)
+    if 0.95 < P.length < 1.08 and 'Cam' in bpy.data.objects:   # on the globe: hide when on far side
+        cam = S.camera.matrix_world.translation if S.camera else bpy.data.objects['Cam'].location
+        if (Vector(cam) - P).dot(P.normalized()) < 0.02: v[2] = -abs(v[2])
+    TRACK.setdefault(key, {})[f] = v
 
 
 def setv(name, v, mats=None):
