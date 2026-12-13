@@ -5,56 +5,61 @@ from mathutils import Vector, Euler, Matrix, Quaternion
 argv = sys.argv[sys.argv.index('--') + 1:]
 SID, MODE, RES, SPP = argv[0], argv[1], float(argv[2]), int(argv[3])
 FRAME = int(argv[4]) if len(argv) > 4 else None
-A = os.environ.get('ASSETS', '/home/user/reel55/assets')
-OUT = os.environ.get('OUT', '/home/user/reel55/st')
+A = os.environ.get('ASSETS', '/home/user/reel57/assets')
+OUT = os.environ.get('OUT', f'/home/user/reel57/st')
 LOW = bool(os.environ.get('LOWMEM'))
-SHOTS = {'S01': (0, 109), 'S02': (109, 264), 'S03': (264, 355), 'S04': (355, 506), 'S05': (506, 788),
-         'S06': (788, 900), 'S07': (900, 1063), 'S08': (1063, 1250), 'S09': (1250, 1413), 'S10': (1413, 1655),
-         'S11': (1655, 1744), 'S12': (1744, 1933), 'S13': (1933, 2040), 'S14': (2040, 2313)}
+SHOTS = {'S01': (0, 80), 'S02': (80, 194), 'S03': (194, 231), 'S04': (231, 437), 'S05': (437, 680), 'S06': (680, 931),
+         'S07': (931, 1023), 'S08': (1023, 1135), 'S09': (1135, 1210), 'S10': (1210, 1335), 'S11': (1335, 1466), 'S12': (1466, 1662)}
 G0, G1 = SHOTS[SID]
 NF = G1 - G0
 os.makedirs(OUT, exist_ok=True)
 random.seed(7)
+
+# ---------------------------------------------------------------- basics
 bpy.ops.wm.read_factory_settings(use_empty=True)
 S = bpy.context.scene
 S.render.engine = 'CYCLES'
 S.cycles.device = 'CPU'
 S.cycles.samples = SPP
 S.cycles.use_adaptive_sampling = True
-S.cycles.adaptive_threshold = 0.02
+S.cycles.adaptive_threshold = 0.03
+S.cycles.light_sampling_threshold = 0.05
 S.cycles.use_denoising = True
 S.cycles.denoiser = 'OPENIMAGEDENOISE'
-S.cycles.max_bounces = 12
-S.cycles.diffuse_bounces = 2
-S.cycles.glossy_bounces = 4
-S.cycles.transmission_bounces = 8
-S.cycles.transparent_max_bounces = 32
+S.cycles.max_bounces = 6
+S.cycles.diffuse_bounces = 3
+S.cycles.glossy_bounces = 3
+S.cycles.transmission_bounces = 6
 S.cycles.volume_bounces = 1
 S.cycles.caustics_reflective = False
 S.cycles.caustics_refractive = False
-S.cycles.blur_glossy = 1.0
 S.render.resolution_x = int(1080 * RES)
 S.render.resolution_y = int(1920 * RES)
 S.render.resolution_percentage = 100
 S.render.image_settings.file_format = 'JPEG'
 S.render.image_settings.quality = 93
 S.view_settings.view_transform = 'AgX'
-try: S.view_settings.look = 'AgX - Medium High Contrast'
-except Exception: pass
+try:
+    S.view_settings.look = 'AgX - Medium High Contrast'
+except Exception:
+    pass
 S.render.use_persistent_data = True
 S.view_settings.exposure = float(os.environ.get('EXPO', '0'))
 S.cycles.use_auto_tile = False
-S.render.fps = 25
 
 
 def clamp(x, a=0.0, b=1.0): return max(a, min(b, x))
 def ease(t): t = clamp(t); return t * t * (3 - 2 * t)
 def eio(t): t = clamp(t); return 0.5 - 0.5 * math.cos(math.pi * t)
-def eo(t): t = clamp(t); return 1 - (1 - t) ** 3
 def lerp(a, b, t): return a + (b - a) * t
 def V(*a): return Vector(a)
+def lv(a, b, t): return Vector(a).lerp(Vector(b), t)
+
+
 def link(ob):
     S.collection.objects.link(ob); return ob
+
+
 def img(path, nc=False):
     im = bpy.data.images.load(path, check_existing=True)
     if nc: im.colorspace_settings.name = 'Non-Color'
@@ -201,102 +206,15 @@ def shake(f, amp, seed=1, freq=0.9):
                    math.sin(f * freq * 1.9 + 5 * seed) * 0.6)) * amp
 
 
-import bmesh
-def tube_mesh(name, pts, rad, sides=10, cap=False):
-    """pts: list of Vector, rad: float or list. UV: u = arclength/total, v = around"""
-    n = len(pts)
-    rads = rad if isinstance(rad, (list, tuple)) else [rad] * n
-    L = [0.0]
-    for i in range(1, n): L.append(L[-1] + (pts[i] - pts[i - 1]).length)
-    T = max(L[-1], 1e-6)
-    verts, faces, uvs = [], [], []
-    prev_n = None
-    for i, p in enumerate(pts):
-        t = (pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]).normalized()
-        if prev_n is None:
-            a = Vector((0, 0, 1)) if abs(t.z) < 0.9 else Vector((1, 0, 0))
-            nn = t.cross(a).normalized()
-        else:
-            nn = (prev_n - t * prev_n.dot(t)).normalized()
-        prev_n = nn; bn = t.cross(nn)
-        for j in range(sides):
-            an = 2 * math.pi * j / sides
-            verts.append(p + (nn * math.cos(an) + bn * math.sin(an)) * rads[i])
-    for i in range(n - 1):
-        for j in range(sides):
-            a = i * sides + j; b = i * sides + (j + 1) % sides
-            faces.append((a, b, b + sides, a + sides))
-    me = bpy.data.meshes.new(name); me.from_pydata([tuple(v) for v in verts], [], faces); me.update()
-    uv = me.uv_layers.new(name='UVMap')
-    for poly in me.polygons:
-        for li, vi in zip(poly.loop_indices, poly.vertices):
-            i, j = divmod(vi, sides)
-            uv.data[li].uv = (L[i] / T, j / sides)
-    for poly in me.polygons: poly.use_smooth = True
-    return link(bpy.data.objects.new(name, me))
+# ---------------------------------------------------------------- mesh helpers
 
-
-def catmull(ctrl, n):
-    P = [Vector(c) for c in ctrl]
-    P = [P[0]] + P + [P[-1]]
-    out = []
-    segs = len(P) - 3
-    for s in range(segs):
-        p0, p1, p2, p3 = P[s], P[s + 1], P[s + 2], P[s + 3]
-        for i in range(n):
-            t = i / n
-            out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t ** 3))
-    out.append(P[-2])
-    return out
-
-
-def uv_sphere(name, r=1.0, seg=64, ring=32, loc=(0, 0, 0)):
-    me = bpy.data.meshes.new(name); bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=ring, radius=r)
-    bm.to_mesh(me); bm.free()
-    for p in me.polygons: p.use_smooth = True
-    o = link(bpy.data.objects.new(name, me)); o.location = loc
-    return o
-
-
-def ico(name, r=1.0, sub=3, loc=(0, 0, 0)):
-    me = bpy.data.meshes.new(name); bm = bmesh.new()
-    bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=r)
-    bm.to_mesh(me); bm.free()
-    for p in me.polygons: p.use_smooth = True
-    o = link(bpy.data.objects.new(name, me)); o.location = loc
-    return o
-
-
-def plane(name, sx, sy, loc=(0, 0, 0), sub=0):
-    me = bpy.data.meshes.new(name); bm = bmesh.new()
-    uvl = bm.loops.layers.uv.new('UVMap')
-    bmesh.ops.create_grid(bm, x_segments=max(1, sub), y_segments=max(1, sub), size=0.5, calc_uvs=True)
-    bm.to_mesh(me); bm.free()
-    me.transform(Matrix.Diagonal((sx, sy, 1, 1)))
-    o = link(bpy.data.objects.new(name, me)); o.location = loc
-    return o
-
-
-def set_mat(o, m):
-    o.data.materials.clear(); o.data.materials.append(m)
-
-
-def subsurf(o, lv=2, render=None):
-    md = o.modifiers.new('ss', 'SUBSURF'); md.levels = lv; md.render_levels = render if render is not None else lv
-    return md
-
-# ---------------- reel55 world: terrain, sky, clouds, Chenab bridge, train ----------------
-import bmesh
-from bpy_extras.object_utils import world_to_camera_view
-
+# ======================================================================= common
 UPD = None
 TRACK = {}
-RX, RY = S.render.resolution_x, S.render.resolution_y
 
 
 def proj(p):
-    bpy.context.view_layer.update()
+    from bpy_extras.object_utils import world_to_camera_view
     co = world_to_camera_view(S, S.camera, Vector(p))
     return [round(co.x * 1080, 1), round((1 - co.y) * 1920, 1), round(co.z, 3)]
 
@@ -305,1481 +223,958 @@ def trk(key, f, p):
     TRACK.setdefault(key, {})[f] = proj(p)
 
 
-def mesh_np(name, V, F, mat=None, attrs=None):
-    me = bpy.data.meshes.new(name)
-    V = np.asarray(V, np.float32).reshape(-1, 3); F = np.asarray(F, np.int32)
-    nv, nf = len(V), len(F); k = F.shape[1]
-    me.vertices.add(nv); me.vertices.foreach_set('co', V.ravel())
-    me.loops.add(nf * k); me.loops.foreach_set('vertex_index', F.ravel())
-    me.polygons.add(nf)
-    me.polygons.foreach_set('loop_start', np.arange(0, nf * k, k, dtype=np.int32))
-    me.polygons.foreach_set('loop_total', np.full(nf, k, np.int32))
-    me.update(calc_edges=True); me.validate()
-    for an, arr in (attrs or {}).items():
-        at = me.attributes.new(an, 'FLOAT', 'POINT'); at.data.foreach_set('value', np.asarray(arr, np.float32).ravel())
-    o = link(bpy.data.objects.new(name, me))
-    if mat: o.data.materials.append(mat)
-    return o
+def setv(name, v, mats=None):
+    for m in (mats or bpy.data.materials):
+        if m.node_tree and name in m.node_tree.nodes:
+            m.node_tree.nodes[name].outputs[0].default_value = v
 
 
-def smooth(o):
-    o.data.polygons.foreach_set('use_smooth', np.ones(len(o.data.polygons), bool))
+def slerp(a, b, t):
+    a = Vector(a).normalized(); b = Vector(b).normalized()
+    d = max(-1.0, min(1.0, a.dot(b))); om = math.acos(d)
+    if om < 1e-5: return a
+    return (a * math.sin((1 - t) * om) + b * math.sin(t * om)) / math.sin(om)
 
 
-# ---------- terrain ----------
-TER = {}
+def backdrop(c, top=(0.36, 0.62, 0.96), bot=(0.86, 0.93, 1.0), glow=(1.0, 1.0, 1.0), strength=0.8, dist=40.0, gk=0.45):
+    """camera-parented gradient card: bright clean studio sky"""
+    bpy.ops.mesh.primitive_plane_add(size=2)
+    pl = bpy.context.object; pl.name = 'backdrop'
+    fov = 2 * math.atan(18 / c.data.lens)  # vertical-ish
+    sz = dist * math.tan(fov / 2) * 2.4
+    pl.scale = (sz * 0.6, sz, 1); pl.parent = c; pl.location = (0, 0, -dist); pl.rotation_euler = (0, 0, 0)
+    m, nt = mat_new('backdrop')
+    tc = nt.new('ShaderNodeTexCoord')
+    sep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tc.outputs['Generated'], sep.inputs[0])
+    mix = nt.new('ShaderNodeMix', data_type='RGBA'); nt.l.new(sep.outputs[1], mix.inputs[0])
+    mix.inputs[6].default_value = (*bot, 1); mix.inputs[7].default_value = (*top, 1)
+    # radial glow
+    vm = nt.new('ShaderNodeVectorMath', operation='SUBTRACT', i_1=(0.5, 0.55, 0)); nt.l.new(tc.outputs['Generated'], vm.inputs[0])
+    vm2 = nt.new('ShaderNodeVectorMath', operation='MULTIPLY', i_1=(1.0, 0.6, 0)); nt.ln(vm, vm2)
+    ln = nt.new('ShaderNodeVectorMath', operation='LENGTH'); nt.ln(vm2, ln)
+    rg = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=0.45, i_3=1.0, i_4=0.0); nt.l.new(ln.outputs['Value'], rg.inputs[0])
+    rk = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=gk); nt.ln(rg, rk)
+    mx2 = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(rk, mx2); nt.l.new(mix.outputs[2], mx2.inputs[6]); mx2.inputs[7].default_value = (*glow, 1)
+    em = nt.new('ShaderNodeEmission', i_Strength=strength, name='bd_em'); nt.l.new(mx2.outputs[2], em.inputs[0])
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(em, o)
+    pl.data.materials.append(m)
+    pl.visible_diffuse = False; pl.visible_glossy = False; pl.visible_shadow = False; pl.visible_transmission = False
+    pl.visible_volume_scatter = False
+    return pl
 
 
-def ter_grid(name):
-    if name not in TER: TER[name] = np.load(f'{A}/terrain/{name}.npy')
-    return TER[name]
-
-
-def hgt(x, y):
-    H = ter_grid('core_low'); n = H.shape[0]; half = 2000.0; st = 2 * half / (n - 1)
-    fx = (x + half) / st; fy = (y + half) / st
-    ix, iy = int(math.floor(fx)), int(math.floor(fy)); tx, ty = fx - ix, fy - iy
-    ix = max(0, min(n - 2, ix)); iy = max(0, min(n - 2, iy))
-    return float((H[iy, ix] * (1 - tx) + H[iy, ix + 1] * tx) * (1 - ty) + (H[iy + 1, ix] * (1 - tx) + H[iy + 1, ix + 1] * tx) * ty)
-
-
-def grid_mesh(name, H, half, mat, hole=None, attrs_fn=None):
-    n = H.shape[0]; v = np.linspace(-half, half, n, dtype=np.float32)
-    X, Y = np.meshgrid(v, v)
-    V = np.stack([X, Y, H], -1).reshape(-1, 3)
-    i = np.arange(n - 1); I, J = np.meshgrid(i, i)
-    a = (J * n + I).ravel(); F = np.stack([a, a + 1, a + n + 1, a + n], -1)
-    if hole is not None:
-        cx = (X[:-1, :-1] + X[1:, 1:]).ravel() / 2; cy = (Y[:-1, :-1] + Y[1:, 1:]).ravel() / 2
-        F = F[~((np.abs(cx) < hole) & (np.abs(cy) < hole))]
-    attrs = attrs_fn(X, Y, H) if attrs_fn else None
-    o = mesh_np(name, V, F, mat, attrs); smooth(o)
-    return o
-
-
-def terrain_mat(name='terrain', haze=(0.5, 0.42, 0.36), hk=0.00022, snow=True):
-    m, nt = mat_new(name)
-    geo = nt.new('ShaderNodeNewGeometry')
-    sep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(geo.outputs['Normal'], sep.inputs[0])
-    psep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(geo.outputs['Position'], psep.inputs[0])
-    pos = geo.outputs['Position']
-    # noises
-    def noise(scale, detail=6, rough=0.55, vec=pos):
-        n = nt.new('ShaderNodeTexNoise', i_Scale=scale, i_Detail=detail, i_Roughness=rough)
-        nt.l.new(vec, n.inputs['Vector']); return n
-    n_big = noise(0.004, 4); n_mid = noise(0.03, 6); n_fine = noise(0.35, 8, 0.6); n_tree = noise(0.08, 5, 0.6)
-    # slope factor: steep -> rock
-    slope = nt.new('ShaderNodeMapRange', i_1=0.6, i_2=0.8); nt.l.new(sep.outputs['Z'], slope.inputs[0])
-    sl2 = nt.new('ShaderNodeMath', operation='ADD'); nt.ln(slope, sl2); nt.l.new(n_mid.outputs['Fac'], sl2.inputs[1])
-    sl3 = nt.new('ShaderNodeMapRange', i_1=0.95, i_2=1.35); nt.ln(sl2, sl3)  # 0 rock 1 veg
-    # rock colour with strata bands
-    wave = nt.new('ShaderNodeTexWave', i_Scale=0.012, i_Distortion=14.0, i_Detail=6.0)
-    wave.bands_direction = 'Z'; nt.l.new(pos, wave.inputs['Vector'])
-    rock = nt.new('ShaderNodeValToRGB'); nt.l.new(wave.outputs['Fac'], rock.inputs[0])
-    cr = rock.color_ramp; cr.elements[0].color = (0.11, 0.095, 0.08, 1); cr.elements[1].color = (0.27, 0.235, 0.2, 1)
-    rmix = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', i_0=0.6)
-    rock2 = nt.new('ShaderNodeValToRGB'); nt.l.new(n_mid.outputs['Fac'], rock2.inputs[0])
-    c2 = rock2.color_ramp; c2.elements[0].color = (0.1, 0.088, 0.075, 1); c2.elements[1].color = (0.3, 0.27, 0.23, 1)
-    nt.l.new(rock2.outputs[0], rmix.inputs[6]); nt.l.new(n_fine.outputs['Color'], rmix.inputs[7])
-    # vegetation colour: dry golden scrub vs green
-    veg = nt.new('ShaderNodeValToRGB'); nt.l.new(n_tree.outputs['Fac'], veg.inputs[0])
-    cv = veg.color_ramp; cv.elements[0].position = 0.45; cv.elements[0].color = (0.085, 0.07, 0.033, 1)
-    cv.elements[1].position = 0.6; cv.elements[1].color = (0.03, 0.048, 0.016, 1)
-    vor = nt.new('ShaderNodeTexVoronoi', i_Scale=0.25); nt.l.new(pos, vor.inputs['Vector'])
-    vr = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=0.9, i_3=0.25, i_4=1.0); nt.l.new(vor.outputs['Distance'], vr.inputs[0])
-    vcc = nt.new('ShaderNodeCombineColor'); [nt.l.new(vr.outputs[0], vcc.inputs[k]) for k in range(3)]
-    vmix = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', i_0=1.0)
-    nt.l.new(veg.outputs[0], vmix.inputs[6]); nt.l.new(vcc.outputs[0], vmix.inputs[7])
-    col = nt.new('ShaderNodeMix', data_type='RGBA'); nt.l.new(sl3.outputs[0], col.inputs[0])
-    nt.l.new(rmix.outputs[2], col.inputs[6]); nt.l.new(vmix.outputs[2], col.inputs[7])
-    src = col.outputs[2]
-    # wet dark river edge
-    edge = nt.new('ShaderNodeMapRange', i_1=-2.0, i_2=6.0, i_3=0.35, i_4=1.0); nt.l.new(psep.outputs['Z'], edge.inputs[0])
-    dk = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', i_0=1.0)
-    nt.l.new(src, dk.inputs[6]); nt.l.new(edge.outputs[0], dk.inputs[7]); dk.inputs[7].default_value = (1, 1, 1, 1)
-    # map range float -> colour: use combine
-    cc = nt.new('ShaderNodeCombineColor'); nt.l.new(edge.outputs[0], cc.inputs[0]); nt.l.new(edge.outputs[0], cc.inputs[1]); nt.l.new(edge.outputs[0], cc.inputs[2])
-    nt.l.new(cc.outputs[0], dk.inputs[7]); src = dk.outputs[2]
-    if snow:
-        sn = nt.new('ShaderNodeMapRange', i_1=1350.0, i_2=1600.0); nt.l.new(psep.outputs['Z'], sn.inputs[0])
-        sn2 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(sn, sn2); nt.l.new(sep.outputs['Z'], sn2.inputs[1])
-        smx = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(sn2, smx, 0, 0); nt.l.new(src, smx.inputs[6]); smx.inputs[7].default_value = (0.85, 0.87, 0.9, 1)
-        src = smx.outputs[2]
-    bsdf = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.92)
-    nt.l.new(src, bsdf.inputs['Base Color'])
-    # bump
-    bh = nt.new('ShaderNodeMath', operation='ADD'); nt.l.new(n_fine.outputs['Fac'], bh.inputs[0]); nt.l.new(n_mid.outputs['Fac'], bh.inputs[1])
-    bump = nt.new('ShaderNodeBump', i_Strength=0.6, i_Distance=0.8); nt.ln(bh, bump, 0, 'Height')
-    nt.l.new(bump.outputs[0], bsdf.inputs['Normal'])
-    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(bsdf, o)
-    add_haze(m, haze, hk, 1.0)
-    return m
-
-
-def tree_protos():
-    coll = bpy.data.collections.new('trees'); S.collection.children.link(coll)
-    LC = bpy.context.view_layer.layer_collection.children['trees']; LC.exclude = False
-    coll.hide_render = False
-    mats = [principled_mat('leafA', (0.035, 0.06, 0.025), 0.8), principled_mat('leafB', (0.06, 0.07, 0.025), 0.8),
-            principled_mat('leafC', (0.09, 0.075, 0.035), 0.85)]
-    protos = []
-    for k in range(3):
-        bm = bmesh.new()
-        if k == 0:  # pine: stacked cones
-            for j, (z0, r, hh) in enumerate([(2.0, 3.2, 6.0), (5.0, 2.5, 5.5), (8.0, 1.6, 5.0)]):
-                bmesh.ops.create_cone(bm, cap_ends=True, segments=7, radius1=r, radius2=0.1, depth=hh,
-                                      matrix=Matrix.Translation((0, 0, z0 + hh / 2)))
-        else:  # broadleaf blob
-            r = 3.5 if k == 1 else 2.6
-            bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r, matrix=Matrix.Translation((0, 0, r + 1.5)))
-            for v in bm.verts:
-                v.co += v.co.normalized() * random.uniform(-0.6, 0.6); v.co.z *= 0.8
-        bmesh.ops.create_cone(bm, cap_ends=False, segments=5, radius1=0.35, radius2=0.25, depth=3.0,
-                              matrix=Matrix.Translation((0, 0, 0.5)))
-        me = bpy.data.meshes.new(f'tree{k}'); bm.to_mesh(me); bm.free()
-        o = bpy.data.objects.new(f'tree{k}', me); coll.objects.link(o); o.data.materials.append(mats[k])
-        o.location = (0, 0, -9000)
-        protos.append(o)
-    return coll
-
-
-def scatter(ter, coll, density=0.006, name='scatter'):
-    ng = bpy.data.node_groups.new(name, 'GeometryNodeTree')
-    ng.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
-    ng.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
-    N = ng.nodes; L = ng.links
-    gi = N.new('NodeGroupInput'); go = N.new('NodeGroupOutput')
-    na = N.new('GeometryNodeInputNamedAttribute'); na.data_type = 'FLOAT'; na.inputs['Name'].default_value = 'tree'
-    mul = N.new('ShaderNodeMath'); mul.operation = 'MULTIPLY'; mul.inputs[1].default_value = density
-    L.new(na.outputs['Attribute'], mul.inputs[0])
-    dp = N.new('GeometryNodeDistributePointsOnFaces'); dp.distribute_method = 'RANDOM'
-    L.new(gi.outputs[0], dp.inputs['Mesh']); L.new(mul.outputs[0], dp.inputs['Density'])
-    ci = N.new('GeometryNodeCollectionInfo'); ci.inputs['Collection'].default_value = coll
-    ci.inputs['Separate Children'].default_value = True; ci.inputs['Reset Children'].default_value = True
-    ip = N.new('GeometryNodeInstanceOnPoints'); ip.inputs['Pick Instance'].default_value = True
-    ri = N.new('FunctionNodeRandomValue'); ri.data_type = 'INT'; ri.inputs['Min'].default_value = 0; ri.inputs['Max'].default_value = 2
-    rr = N.new('FunctionNodeRandomValue'); rr.data_type = 'FLOAT_VECTOR'
-    rr.inputs['Max'].default_value = (0.08, 0.08, 6.28); rr.inputs['Min'].default_value = (-0.08, -0.08, 0)
-    rs = N.new('FunctionNodeRandomValue'); rs.data_type = 'FLOAT'; rs.inputs[2].default_value = 0.55; rs.inputs[3].default_value = 1.35
-    L.new(dp.outputs['Points'], ip.inputs['Points']); L.new(ci.outputs[0], ip.inputs['Instance'])
-    L.new(ri.outputs[2], ip.inputs['Instance Index']); L.new(rr.outputs[0], ip.inputs['Rotation']); L.new(rs.outputs[1], ip.inputs['Scale'])
-    jg = N.new('GeometryNodeJoinGeometry')
-    L.new(gi.outputs[0], jg.inputs[0]); L.new(ip.outputs[0], jg.inputs[0])
-    L.new(jg.outputs[0], go.inputs[0])
-    md = ter.modifiers.new('scatter', 'NODES'); md.node_group = ng
-    return md
-
-
-def tree_attr(X, Y, H):
-    gy, gx = np.gradient(H, X[0, 1] - X[0, 0])
-    nz = 1 / np.sqrt(1 + gx * gx + gy * gy)
-    d = np.clip((nz - 0.55) / 0.2, 0, 1)
-    rng = np.random.default_rng(3)
-    patch = np.sin(X / 97.0 + np.sin(Y / 61.0) * 2) * np.sin(Y / 83.0 + np.cos(X / 71.0) * 2)
-    d *= np.clip(0.75 + patch, 0.15, 1)
-    d *= np.clip((H - 6) / 15, 0, 1) * np.clip((1450 - H) / 200, 0, 1)
-    # keep the track clear
-    near = (np.abs(Y) < 26) & (X > -960) & (X < 440)
-    d[near] = 0
-    return {'tree': d}
-
-
-def build_terrain(trees=True, outer=True, hk=0.00022, haze=(0.5, 0.42, 0.36)):
-    m = terrain_mat(hk=hk, haze=haze)
-    name = 'core_low' if LOW else os.environ.get('CORE', 'core')
-    H = ter_grid(name)
-    ter = grid_mesh('terrain', H, 2000.0, m, attrs_fn=tree_attr)
-    if trees and not os.environ.get('NOTREES'):
-        scatter(ter, tree_protos(), float(os.environ.get('TREED', 0.016 if not LOW else 0.006)))
-    if outer:
-        Ho = ter_grid('outer') - 1.5
-        grid_mesh('terrain_outer', Ho, 14000.0, m, hole=1930.0)
-    # river
-    wm, nt = mat_new('water')
-    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.12, i_IOR=1.33)
-    p.inputs['Base Color'].default_value = (0.02, 0.045, 0.035, 1)
-    tc = nt.new('ShaderNodeTexCoord'); nz = nt.new('ShaderNodeTexNoise', i_Scale=0.08, i_Detail=8)
-    mp = nt.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (1, 0.25, 1)
-    nt.l.new(tc.outputs['Object'], mp.inputs[0]); nt.ln(mp, nz)
-    bp = nt.new('ShaderNodeBump', i_Strength=0.12); nt.l.new(nz.outputs['Fac'], bp.inputs['Height']); nt.l.new(bp.outputs[0], p.inputs['Normal'])
-    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
-    add_haze(wm, haze, hk, 1.0)
-    w = plane('river', 4000, 4000, (0, 0, -4.0)); set_mat(w, wm)
-    return ter
-
-
-def sky(elev=7.0, rot=200.0, strength=0.28, sun_str=4.0, sun_col=(1.0, 0.78, 0.55), dust=2.5, air=1.0):
+def soft_world(col=(0.62, 0.72, 0.88), strength=0.5):
     w = bpy.data.worlds.new('W'); S.world = w; w.use_nodes = True
-    nt = NT(w)
-    for nd in list(nt.n): nt.n.remove(nd)
-    sk = nt.new('ShaderNodeTexSky'); sk.sky_type = 'NISHITA'
-    sk.sun_elevation = math.radians(elev); sk.sun_rotation = math.radians(rot); sk.sun_disc = True
-    sk.sun_size = math.radians(1.2); sk.sun_intensity = 0.4
-    sk.altitude = 1200; sk.air_density = air; sk.dust_density = dust; sk.ozone_density = 1.0
-    bg = nt.new('ShaderNodeBackground', i_Strength=strength); nt.ln(sk, bg)
-    out = nt.new('ShaderNodeOutputWorld'); nt.ln(bg, out)
-    # sun lamp aligned with sky sun
-    l = bpy.data.lights.new('Sun', 'SUN'); l.energy = sun_str; l.color = sun_col; l.angle = math.radians(1.5)
-    so = link(bpy.data.objects.new('Sun', l))
-    az = math.radians(rot)
-    d = Vector((math.sin(az) * math.cos(math.radians(elev)), math.cos(az) * math.cos(math.radians(elev)), math.sin(math.radians(elev))))
-    # blender sky: rotation measured from +Y? use direction toward sun: (sin r, cos r)
-    so.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
-    return w, so, d
-
-
-def cloud_mat(name='cloud', dens=1.0, col=(1.0, 0.93, 0.85), em=0.25, seed=0.0, emcol=None):
-    m, nt = mat_new(name)
-    m.blend_method = 'BLEND'
-    tc = nt.new('ShaderNodeTexCoord')
-    n1 = nt.new('ShaderNodeTexNoise', i_Scale=2.2, i_Detail=8, i_Roughness=0.6); n1.noise_dimensions = '4D'
-    n1.inputs['W'].default_value = seed; n1.name = 'cn'
-    nt.l.new(tc.outputs['UV'], n1.inputs['Vector'])
-    # radial falloff
-    sep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tc.outputs['UV'], sep.inputs[0])
-    dx = nt.new('ShaderNodeMath', operation='SUBTRACT', i_1=0.5); nt.l.new(sep.outputs[0], dx.inputs[0])
-    dy = nt.new('ShaderNodeMath', operation='SUBTRACT', i_1=0.5); nt.l.new(sep.outputs[1], dy.inputs[0])
-    cx = nt.new('ShaderNodeCombineXYZ'); nt.ln(dx, cx, 0, 0); nt.ln(dy, cx, 0, 1)
-    ln = nt.new('ShaderNodeVectorMath', operation='LENGTH'); nt.ln(cx, ln)
-    fo = nt.new('ShaderNodeMapRange', i_1=0.5, i_2=0.15); nt.l.new(ln.outputs['Value'], fo.inputs[0])
-    nm = nt.new('ShaderNodeMapRange', i_1=0.42, i_2=0.75); nt.l.new(n1.outputs['Fac'], nm.inputs[0])
-    a = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(nm, a); nt.ln(fo, a, 0, 1)
-    a2 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=dens); a2.name = 'dens'; nt.ln(a, a2)
-    tr = nt.new('ShaderNodeBsdfTransparent')
-    df = nt.new('ShaderNodeBsdfDiffuse'); df.inputs[0].default_value = (*col, 1)
-    tl = nt.new('ShaderNodeBsdfTranslucent'); tl.inputs[0].default_value = (*col, 1)
-    em_ = nt.new('ShaderNodeEmission', i_Strength=em); em_.inputs[0].default_value = (*(emcol or col), 1)
-    ad = nt.new('ShaderNodeAddShader'); nt.ln(df, ad, 0, 0); nt.ln(tl, ad, 0, 1)
-    ad2 = nt.new('ShaderNodeAddShader'); nt.ln(ad, ad2, 0, 0); nt.ln(em_, ad2, 0, 1)
-    mx = nt.new('ShaderNodeMixShader'); nt.ln(a2, mx, 0, 0); nt.ln(tr, mx, 0, 1); nt.ln(ad2, mx, 0, 2)
-    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(mx, o)
-    return m
-
-
-CLOUDS = []
-
-
-def cloud_card(loc, sx, sy, rot=(0, 0, 0), mat=None, drift=(0, 0, 0)):
-    o = plane('cloud', sx, sy, loc); o.rotation_euler = rot
-    set_mat(o, mat)
-    o.visible_shadow = False
-    o['base'] = list(loc); o['drift'] = list(drift)
-    CLOUDS.append(o)
-    return o
-
-
-def valley_fog(n=26, zr=(120, 300), yr=(-900, 1100), dens=0.6, seed=1, size=(380, 260), em=0.55, col=(0.95, 0.93, 0.92), xr=None):
-    r = random.Random(seed)
-    mats = [cloud_mat(f'cl{seed}_{i}', dens, col, em, seed=i * 3.7 + seed) for i in range(4)]
-    for i in range(n):
-        y = r.uniform(*yr); z = r.uniform(*zr)
-        # stay inside the gorge: width grows with height
-        x0 = river_x(y)
-        half = 40 + z * 0.75
-        x = x0 + (r.uniform(*xr) if xr else r.uniform(-half * 0.5, half * 0.5))
-        s = r.uniform(0.7, 1.3)
-        cloud_card((x, y, z), size[0] * s, size[1] * s, (r.uniform(-0.05, 0.05), r.uniform(-0.05, 0.05), r.uniform(0, 3.14)),
-                   mats[i % 4], drift=(r.uniform(-1, 1) * 0.6, r.uniform(0.6, 1.6), 0))
-
-
-def river_x(y):
-    return 70 * math.sin(y / 760.0) + 28 * math.sin(y / 270.0 + 1.0) - 28 * math.sin(1.0)
-
-
-def clouds_update(f, speed=1.0):
-    for o in CLOUDS:
-        b = o['base']; d = o['drift']
-        o.location = (b[0] + d[0] * f * speed, b[1] + d[1] * f * speed, b[2] + d[2] * f * speed)
-
-
-# ---------- beams ----------
-class Beams:
-    def __init__(self):
-        self.V = []; self.F = []; self.ax = []
-
-    def add(self, p0, p1, w, h, up=(0, 0, 1), tag=None):
-        p0 = Vector(p0); p1 = Vector(p1); d = p1 - p0
-        if d.length < 1e-4: return
-        dn = d.normalized(); up = Vector(up)
-        if abs(dn.dot(up)) > 0.97: up = Vector((1, 0, 0)) if abs(dn.x) < 0.9 else Vector((0, 1, 0))
-        s = dn.cross(up).normalized(); u = s.cross(dn).normalized()
-        b = len(self.V)
-        for p in (p0, p1):
-            for a, c in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-                self.V.append(tuple(p + s * (a * w / 2) + u * (c * h / 2)))
-        self.F += [(b, b + 1, b + 2, b + 3), (b + 7, b + 6, b + 5, b + 4), (b, b + 4, b + 5, b + 1),
-                   (b + 1, b + 5, b + 6, b + 2), (b + 2, b + 6, b + 7, b + 3), (b + 3, b + 7, b + 4, b)]
-        t = abs((p0.x + p1.x) / 2) if tag is None else tag
-        self.ax += [t] * 8
-
-    def obj(self, name, mat, bevel=0.0):
-        if not self.V: return None
-        o = mesh_np(name, self.V, self.F, mat, {'ax': self.ax})
-        if bevel > 0:
-            b = o.modifiers.new('bv', 'BEVEL'); b.width = bevel; b.segments = 1; b.limit_method = 'ANGLE'
-            b.harden_normals = False
-        return o
-
-
-def steel_mat(name='steel', col=(0.36, 0.37, 0.38), haze=(0.5, 0.42, 0.36), hk=0.00022):
-    m, nt = mat_new(name)
-    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.42, i_Metallic=0.15)
-    p.inputs['Coat Weight'].default_value = 0.25
-    tc = nt.new('ShaderNodeTexCoord')
-    nz = nt.new('ShaderNodeTexNoise', i_Scale=0.25, i_Detail=6, i_Roughness=0.6); nt.l.new(tc.outputs['Object'], nz.inputs['Vector'])
-    cr = nt.new('ShaderNodeValToRGB'); nt.l.new(nz.outputs['Fac'], cr.inputs[0])
-    e = cr.color_ramp.elements; e[0].position = 0.3; e[0].color = (col[0] * 0.75, col[1] * 0.74, col[2] * 0.72, 1)
-    e[1].position = 0.75; e[1].color = (col[0] * 1.08, col[1] * 1.08, col[2] * 1.06, 1)
-    nt.l.new(cr.outputs[0], p.inputs['Base Color'])
-    rr = nt.new('ShaderNodeMapRange', i_3=0.32, i_4=0.6); nt.l.new(nz.outputs['Fac'], rr.inputs[0]); nt.l.new(rr.outputs[0], p.inputs['Roughness'])
-    # glow channel (for diagram highlights): emission strength driven by value node
-    ev = nt.new('ShaderNodeValue', name='glow'); ev.outputs[0].default_value = 0.0
-    p.inputs['Emission Color'].default_value = (1.0, 0.38, 0.06, 1)
-    nt.l.new(ev.outputs[0], p.inputs['Emission Strength'])
-    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
-    add_haze(m, haze, hk, 1.0)
-    return m
-
-
-def concrete_mat(name='concrete', col=(0.4, 0.385, 0.36), haze=(0.5, 0.42, 0.36), hk=0.00022):
-    m, nt = mat_new(name)
-    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.88)
-    tc = nt.new('ShaderNodeTexCoord')
-    nz = nt.new('ShaderNodeTexNoise', i_Scale=0.6, i_Detail=8, i_Roughness=0.65); nt.l.new(tc.outputs['Object'], nz.inputs['Vector'])
-    cr = nt.new('ShaderNodeValToRGB'); nt.l.new(nz.outputs['Fac'], cr.inputs[0])
-    e = cr.color_ramp.elements; e[0].color = (col[0] * 0.7, col[1] * 0.7, col[2] * 0.7, 1); e[1].color = (*col, 1)
-    nt.l.new(cr.outputs[0], p.inputs['Base Color'])
-    bp = nt.new('ShaderNodeBump', i_Strength=0.2); nt.l.new(nz.outputs['Fac'], bp.inputs['Height']); nt.l.new(bp.outputs[0], p.inputs['Normal'])
-    ev = nt.new('ShaderNodeValue', name='glow'); ev.outputs[0].default_value = 0.0
-    p.inputs['Emission Color'].default_value = (1.0, 0.38, 0.06, 1)
-    nt.l.new(ev.outputs[0], p.inputs['Emission Strength'])
-    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
-    add_haze(m, haze, hk, 1.0)
-    return m
-
-
-def set_glow(m, v):
-    n = m.node_tree.nodes.get('glow')
-    if n: n.outputs[0].default_value = v
-
-
-# ---------- Chenab bridge geometry (metres; X along bridge, Bakkal -X, Kauri +X) ----------
-ARCH_HALF = 233.5
-ZS = 222.0          # springing level
-RB = 112.0          # rise of the lower chord
-DECK_TOP = 357.0    # top of deck truss (rail ~358)
-DECK_BOT = 349.5
-RAIL_Z = 358.15
-XB, XK = -905.0, 392.0
-DECK_Y = 6.0
-PIERS_B = [-250, -315, -380, -445, -510, -575, -640, -705, -770, -835]
-PIERS_K = [250, 305, 350]
-COLS = [-195, -156, -117, -78, -39, 39, 78, 117, 156, 195]
-
-
-def zb(x):
-    u = x / ARCH_HALF; return ZS + RB * (1 - u * u)
-
-
-def depth(x):
-    u = x / ARCH_HALF; return 10.0 + 13.0 * u * u
-
-
-def zt(x): return zb(x) + depth(x)
-
-
-def yr(x, side, top=False):
-    u = x / ARCH_HALF; y = 8.0 + 14.0 * u * u
-    if top: y -= 0.06 * depth(x)
-    return side * y
-
-
-def build_bridge(arch=True, deck=True, piers=True, cols=True, ohe=True, deck_range=(XB, XK), mats=None, skip_pier=None, only_piers=None, sfx=''):
-    sm = mats['steel'] if mats else steel_mat()
-    cm = mats['concrete'] if mats else concrete_mat()
-    out = {}
-    if arch:
-        ch, web, br = Beams(), Beams(), Beams()
-        N = 36
-        xs = [-ARCH_HALF + 2 * ARCH_HALF * i / N for i in range(N + 1)]
-        for side in (-1, 1):
-            for i in range(N):
-                xa, xb_ = xs[i], xs[i + 1]
-                pb0 = (xa, yr(xa, side), zb(xa)); pb1 = (xb_, yr(xb_, side), zb(xb_))
-                pt0 = (xa, yr(xa, side, True), zt(xa)); pt1 = (xb_, yr(xb_, side, True), zt(xb_))
-                ch.add(pb0, pb1, 2.8, 3.2); ch.add(pt0, pt1, 2.8, 3.0)
-                web.add(pb0, pt0, 1.3, 1.3, up=(1, 0, 0))
-                if i % 2 == 0: web.add(pb0, pt1, 1.1, 1.1, up=(0, 1, 0))
-                else: web.add(pt0, pb1, 1.1, 1.1, up=(0, 1, 0))
-            web.add((xs[-1], yr(xs[-1], side), zb(xs[-1])), (xs[-1], yr(xs[-1], side, True), zt(xs[-1])), 1.3, 1.3, up=(1, 0, 0))
-        # lateral bracing between ribs (top and bottom chord planes)
-        for i in range(N + 1):
-            x = xs[i]
-            br.add((x, yr(x, -1, True), zt(x)), (x, yr(x, 1, True), zt(x)), 1.0, 1.0)
-            if i % 2 == 0: br.add((x, yr(x, -1), zb(x)), (x, yr(x, 1), zb(x)), 1.0, 1.0)
-            if i < N:
-                xn = xs[i + 1]
-                br.add((x, yr(x, -1, True), zt(x)), (xn, yr(xn, 1, True), zt(xn)), 0.7, 0.7)
-                br.add((x, yr(x, 1, True), zt(x)), (xn, yr(xn, -1, True), zt(xn)), 0.7, 0.7)
-                if i % 2 == 0:
-                    xn2 = xs[min(N, i + 2)]
-                    br.add((x, yr(x, -1), zb(x)), (xn2, yr(xn2, 1), zb(xn2)), 0.7, 0.7)
-                    br.add((x, yr(x, 1), zb(x)), (xn2, yr(xn2, -1), zb(xn2)), 0.7, 0.7)
-        out['chords'] = ch.obj('arch_chords', sm, 0.12)
-        out['web'] = web.obj('arch_web', sm, 0.06)
-        out['brace'] = br.obj('arch_brace', sm, 0.04)
-        # springing pedestals
-        ped = Beams()
-        for sx in (-1, 1):
-            x = sx * ARCH_HALF
-            for side in (-1, 1):
-                y = yr(x, side)
-                g = min(hgt(x + sx * 6, y), hgt(x, y)) - 8
-                ped.add((x + sx * 5, y, g), (x + sx * 5, y, ZS + 4), 16, 14, up=(1, 0, 0), tag=999)
-        out['ped'] = ped.obj('arch_ped', cm, 0.3)
-    if cols:
-        cb = Beams()
-        for x in COLS:
-            ztop = zt(x) + 1.5
-            for side in (-1, 1):
-                cb.add((x, yr(x, side, True), ztop), (x, side * DECK_Y, DECK_BOT), 2.2, 2.6, up=(1, 0, 0))
-            hh = DECK_BOT - ztop
-            nlev = max(1, int(hh / 14))
-            for k in range(nlev + 1):
-                t = k / nlev
-                z = ztop + hh * t; y = lerp(yr(x, 1, True), DECK_Y, t)
-                cb.add((x, -y, z), (x, y, z), 1.0, 1.2)
-                if k < nlev:
-                    t2 = (k + 1) / nlev; z2 = ztop + hh * t2; y2 = lerp(yr(x, 1, True), DECK_Y, t2)
-                    cb.add((x, -y, z), (x, y2, z2), 0.7, 0.7); cb.add((x, y, z), (x, -y2, z2), 0.7, 0.7)
-        out['cols'] = cb.obj('arch_cols', sm, 0.06)
-    if piers:
-        sp, cp = Beams(), Beams()
-        for x in (only_piers or PIERS_B + PIERS_K):
-            if skip_pier is not None and x == skip_pier: continue
-            g = min(hgt(x, -8), hgt(x, 8), hgt(x, 0))
-            h = DECK_BOT - g
-            if h < 4: continue
-            if h > 55:  # steel trestle pier on concrete pedestal
-                pz = g + 12
-                cp.add((x, 0, g - 6), (x, 0, pz), 14, 26, up=(1, 0, 0), tag=x)
-                hh = DECK_BOT - pz; spread = DECK_Y + hh * 0.06
-                for side in (-1, 1):
-                    for dx in (-2.6, 2.6):
-                        sp.add((x + dx * (1 + hh / 140), side * spread, pz), (x + dx, side * DECK_Y, DECK_BOT), 1.9, 1.9, up=(1, 0, 0), tag=x)
-                nlev = max(2, int(hh / 15))
-                for k in range(nlev + 1):
-                    t = k / nlev; z = pz + hh * t; y = lerp(spread, DECK_Y, t); dxk = lerp(2.6 * (1 + hh / 140), 2.6, t)
-                    for dx in (-dxk, dxk):
-                        sp.add((x + dx, -y, z), (x + dx, y, z), 0.9, 0.9, tag=x)
-                    for side in (-1, 1):
-                        sp.add((x - dxk, side * y, z), (x + dxk, side * y, z), 0.9, 0.9, up=(0, 1, 0), tag=x)
-                    if k < nlev:
-                        t2 = (k + 1) / nlev; z2 = pz + hh * t2; y2 = lerp(spread, DECK_Y, t2); dx2 = lerp(2.6 * (1 + hh / 140), 2.6, t2)
-                        for dx, dxx in ((-dxk, -dx2), (dxk, dx2)):
-                            sp.add((x + dx, -y, z), (x + dxx, y2, z2), 0.65, 0.65, tag=x)
-                            sp.add((x + dx, y, z), (x + dxx, -y2, z2), 0.65, 0.65, tag=x)
-            else:  # concrete pier
-                cp.add((x, 0, g - 4), (x, 0, g + 3), 12, 18, up=(1, 0, 0), tag=x)
-                cp.add((x, 0, g + 3), (x, 0, DECK_BOT - 1.5), 5.5 + h * 0.03, 11 + h * 0.05, up=(1, 0, 0), tag=x)
-                cp.add((x, 0, DECK_BOT - 1.6), (x, 0, DECK_BOT), 6.5, 15, up=(1, 0, 0), tag=x)
-        out['spier'] = sp.obj('steel_piers' + sfx, sm, 0.05)
-        out['cpier'] = cp.obj('concrete_piers' + sfx, cm, 0.25)
-    if deck:
-        dk, sl = Beams(), Beams()
-        x0, x1 = deck_range
-        P = 12.0
-        n = int((x1 - x0) / P)
-        xs = [x0 + (x1 - x0) * i / n for i in range(n + 1)]
-        for side in (-1, 1):
-            y = side * DECK_Y
-            for i in range(n):
-                a, b = xs[i], xs[i + 1]
-                dk.add((a, y, DECK_TOP), (b, y, DECK_TOP), 1.2, 1.4); dk.add((a, y, DECK_BOT), (b, y, DECK_BOT), 1.2, 1.4)
-                dk.add((a, y, DECK_BOT), (a, y, DECK_TOP), 0.8, 0.8, up=(1, 0, 0))
-                if i % 2 == 0: dk.add((a, y, DECK_BOT), (b, y, DECK_TOP), 0.75, 0.75, up=(0, 1, 0))
-                else: dk.add((a, y, DECK_TOP), (b, y, DECK_BOT), 0.75, 0.75, up=(0, 1, 0))
-        for i in range(n + 1):
-            a = xs[i]
-            dk.add((a, -DECK_Y, DECK_BOT), (a, DECK_Y, DECK_BOT), 0.7, 0.9)
-            if i < n:
-                b = xs[i + 1]
-                dk.add((a, -DECK_Y, DECK_BOT), (b, DECK_Y, DECK_BOT), 0.45, 0.45); dk.add((a, DECK_Y, DECK_BOT), (b, -DECK_Y, DECK_BOT), 0.45, 0.45)
-        # slab, track plinth, rails, walkway railing
-        sl.add((x0, 0, DECK_TOP + 0.3), (x1, 0, DECK_TOP + 0.3), 14.2, 0.7, tag=0)
-        sl.add((x0, 0, DECK_TOP + 0.85), (x1, 0, DECK_TOP + 0.85), 3.4, 0.4, tag=0)
-        out['deck'] = dk.obj('deck_truss' + sfx, sm, 0.04)
-        out['slab'] = sl.obj('deck_slab' + sfx, cm, 0.05)
-        rl = Beams()
-        for y in (-0.76, 0.76):
-            rl.add((x0, y, RAIL_Z - 0.1), (x1, y, RAIL_Z - 0.1), 0.12, 0.18, tag=0)
-        rm = principled_mat('rail', (0.5, 0.5, 0.52), 0.25, 1.0)
-        out['rails'] = rl.obj('rails' + sfx, rm)
-        hr = Beams()
-        for side in (-1, 1):
-            y = side * 6.9
-            for z in (DECK_TOP + 1.65, DECK_TOP + 1.05):
-                hr.add((x0, y, z), (x1, y, z), 0.08, 0.08, tag=0)
-            nx = int((x1 - x0) / 2.5)
-            for i in range(nx + 1):
-                xx = x0 + i * 2.5; hr.add((xx, y, DECK_TOP + 0.6), (xx, y, DECK_TOP + 1.7), 0.07, 0.07, tag=0)
-        ym = principled_mat('rail_yel', (0.6, 0.45, 0.06), 0.5)
-        out['hand'] = hr.obj('handrail' + sfx, sm)
-        if ohe:
-            oh = Beams()
-            for i, xx in enumerate(np.arange(x0 + 20, x1, 48.0)):
-                side = 1 if i % 2 == 0 else -1
-                oh.add((xx, side * 5.6, DECK_TOP + 0.6), (xx, side * 5.6, DECK_TOP + 9.5), 0.35, 0.35, tag=0)
-                oh.add((xx, side * 5.6, DECK_TOP + 8.6), (xx, -side * 0.4, DECK_TOP + 7.8), 0.14, 0.14, tag=0)
-                oh.add((xx, side * 5.6, DECK_TOP + 9.4), (xx, -side * 0.4, DECK_TOP + 7.9), 0.1, 0.1, tag=0)
-            for z, w in ((RAIL_Z + 5.5, 0.03), (RAIL_Z + 6.6, 0.03)):
-                oh.add((x0, 0, z), (x1, 0, z), w, w, tag=0)
-            out['ohe'] = oh.obj('ohe' + sfx, principled_mat('ohe', (0.3, 0.3, 0.3), 0.5, 0.6))
-    return out
-
-
-def clip_mod(o, invert=False, name='clip'):
-    """delete geometry whose |x| (attribute ax) < gap/2 (invert: keep only those)."""
-    if o is None: return None
-    gname = 'clipgap_inv' if invert else 'clipgap'
-    ng = bpy.data.node_groups.get(gname)
-    if ng is None:
-        ng = bpy.data.node_groups.new(gname, 'GeometryNodeTree')
-        ng.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
-        ng.interface.new_socket('Gap', in_out='INPUT', socket_type='NodeSocketFloat')
-        ng.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
-        N = ng.nodes; L = ng.links
-        gi = N.new('NodeGroupInput'); go = N.new('NodeGroupOutput')
-        na = N.new('GeometryNodeInputNamedAttribute'); na.data_type = 'FLOAT'; na.inputs['Name'].default_value = 'ax'
-        h = N.new('ShaderNodeMath'); h.operation = 'MULTIPLY'; h.inputs[1].default_value = 0.5
-        L.new(gi.outputs[1], h.inputs[0])
-        cmp = N.new('FunctionNodeCompare'); cmp.data_type = 'FLOAT'; cmp.operation = 'GREATER_EQUAL' if invert else 'LESS_THAN'
-        L.new(na.outputs['Attribute'], cmp.inputs[0]); L.new(h.outputs[0], cmp.inputs[1])
-        dg = N.new('GeometryNodeDeleteGeometry'); dg.domain = 'POINT'
-        L.new(gi.outputs[0], dg.inputs['Geometry']); L.new(cmp.outputs[0], dg.inputs['Selection'])
-        L.new(dg.outputs[0], go.inputs[0])
-    md = o.modifiers.new(name, 'NODES'); md.node_group = ng
-    # move before bevel
-    while o.modifiers.find(md.name) > 0:
-        bpy.context.view_layer.objects.active = o
-        with bpy.context.temp_override(object=o):
-            bpy.ops.object.modifier_move_up(modifier=md.name)
-    key = [k for k in md.keys() if k.startswith('Socket_')]
-    md['_gapkey'] = key[0] if key else 'Socket_1'
-    return md
-
-
-def set_gap(md, g):
-    if md is None: return
-    md[md['_gapkey']] = float(g)
-    md.id_data.update_tag()
-
-
-# ---------- train ----------
-def train(x0=0.0, scale=2.05):
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=f'{A}/models/vb2/scene.gltf')
-    new = [o for o in bpy.data.objects if o not in before]
-    root = link(bpy.data.objects.new('train_root', None))
-    for o in new:
-        if o.parent is None: o.parent = root
-    for o in new:
-        if o.type == 'MESH':
-            for ms in o.data.materials:
-                if not ms or not ms.use_nodes: continue
-                p = ms.node_tree.nodes.get('Principled BSDF')
-                if p:
-                    p.inputs['Roughness'].default_value = min(p.inputs['Roughness'].default_value, 0.35)
-                    p.inputs['Coat Weight'].default_value = 0.6
-    root.scale = (scale,) * 3
-    root.location = (x0, 0, RAIL_Z + 1.22 * scale - 0.05)
-    root['len'] = 65.3 * scale
-    return root
-
-
-def add_fade(m, v=1.0):
-    nt = NT(m)
-    out = [n for n in nt.n if n.type == 'OUTPUT_MATERIAL'][0]
-    src = out.inputs['Surface'].links[0].from_socket
-    fv = nt.new('ShaderNodeValue', name='fade'); fv.outputs[0].default_value = v
-    tr = nt.new('ShaderNodeBsdfTransparent'); mx = nt.new('ShaderNodeMixShader')
-    nt.l.new(fv.outputs[0], mx.inputs[0]); nt.l.new(tr.outputs[0], mx.inputs[1]); nt.l.new(src, mx.inputs[2])
-    nt.l.new(mx.outputs[0], out.inputs['Surface'])
-    m.blend_method = 'BLEND'
-    return fv
-
-
-def glow_color(m, col):
-    nt = m.node_tree
-    for n in nt.nodes:
-        if n.type == 'BSDF_PRINCIPLED': n.inputs['Emission Color'].default_value = (*col, 1)
-
-
-def lattice_tower(B, x, y, z0, h, w0, w1, tag=0, leg=1.4, br=0.6):
-    """4-leg lattice tower (pylon / temporary tower) into Beams B"""
-    nl = max(3, int(h / 10))
-    def corner(t, sx, sy):
-        w = lerp(w0, w1, t) / 2
-        return (x + sx * w, y + sy * w, z0 + h * t)
-    cs = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
-    for sx, sy in cs:
-        B.add(corner(0, sx, sy), corner(1, sx, sy), leg, leg, up=(1, 0, 0), tag=tag)
-    for k in range(nl + 1):
-        t = k / nl
-        for i in range(4):
-            a, b = cs[i], cs[(i + 1) % 4]
-            B.add(corner(t, *a), corner(t, *b), br, br, tag=tag)
-            if k < nl:
-                t2 = (k + 1) / nl
-                B.add(corner(t, *a), corner(t2, *b), br * 0.8, br * 0.8, tag=tag)
-
-# ---------------- reel55 3D shots ----------------
-MATS = {}
-CLAMP = [True]
-SUN_ELEV = float(os.environ.get('SUNE', 6.0))
-SUN_ROT = float(os.environ.get('SUNR', 25.0))
-HK = 0.00013
-
-
-def hermite_path(keys, f):
-    """keys: [(frame, value-tuple)], Catmull-Rom through keys in frame space"""
-    fs = [k[0] for k in keys]; vs = [Vector(k[1]) for k in keys]
-    if f <= fs[0]: return vs[0].copy()
-    if f >= fs[-1]: return vs[-1].copy()
-    i = max(j for j in range(len(fs) - 1) if fs[j] <= f)
-    t = (f - fs[i]) / (fs[i + 1] - fs[i])
-    def tan(j):
-        if j == 0: return (vs[1] - vs[0])
-        if j == len(vs) - 1: return (vs[-1] - vs[-2])
-        return (vs[j + 1] - vs[j - 1]) * 0.5 * (fs[j + 1] - fs[j]) / ((fs[j + 1] - fs[j - 1]) * 0.5)
-    m0, m1 = tan(i), tan(i + 1)
-    t2, t3 = t * t, t * t * t
-    return vs[i] * (2 * t3 - 3 * t2 + 1) + m0 * (t3 - 2 * t2 + t) + vs[i + 1] * (-2 * t3 + 3 * t2) + m1 * (t3 - t2)
-
-
-def campath(c, f, keys, ease_all=None):
-    """keys: [(frame, loc, tgt, lens)]"""
-    ff = f
-    if ease_all:
-        a, b = keys[0][0], keys[-1][0]; ff = a + (b - a) * ease_all((f - a) / (b - a))
-    loc = hermite_path([(k[0], k[1]) for k in keys], ff)
-    tgt = hermite_path([(k[0], k[2]) for k in keys], ff)
-    lens = hermite_path([(k[0], (k[3], 0, 0)) for k in keys], ff).x
-    c.data.lens = lens
-    if CLAMP[0] and abs(loc.x) < 1990 and abs(loc.y) < 1990: loc.z = max(loc.z, hgt(loc.x, loc.y) + 12)
-    look(c, loc, tgt)
-    return loc, tgt
-
-
-def env(fog=True, trees=True, bridge_kw=None, elev=None, rot=None, sun_str=4.2, fogkw=None, bridge=True):
-    sky(elev if elev is not None else SUN_ELEV, rot if rot is not None else SUN_ROT, sun_str=sun_str)
-    build_terrain(trees=trees, hk=HK)
-    MATS['steel'] = steel_mat(hk=HK); MATS['concrete'] = concrete_mat(hk=HK)
-    B = build_bridge(mats=MATS, **(bridge_kw or {})) if bridge else {}
-    if fog: valley_fog(**(fogkw or {}))
-    return B
-
-
-def xtrain(T, x):
-    T.location.x = x
-
-
-def cam_shake(c, f, amp, seed=3):
-    c.location += shake(f, amp, seed, 0.35)
-
-
-# ---- S01 hook: train on the deck, pull out to reveal the 359 m drop ----
-def sh_hook():
-    global UPD
-    env(fogkw=dict(n=30, zr=(150, 290), dens=0.75))
-    T = train(-470)
-    c = camera(26, (1, 40000))
-    def xt(f): return -470 + 0.9 * f
-    OFF = [(1, (150, -24, 362.5), (95, 1, 359.5), 30), (40, (156, -50, 366), (108, 0, 352), 28),
-           (109, (225, -240, 352), (300, 0, 120), 22)]
-    def upd(f):
-        x = xt(f)
-        lo = hermite_path([(k[0], k[1]) for k in OFF], f); tg = hermite_path([(k[0], k[2]) for k in OFF], f)
-        c.data.lens = hermite_path([(k[0], (k[3], 0, 0)) for k in OFF], f).x
-        look(c, lo + Vector((x, 0, 0)), tg + Vector((x, 0, 0)))
-        xtrain(T, x)
-        clouds_update(f, 0.6)
-        trk('rail', f, (0, 0, RAIL_Z)); trk('river', f, (river_x(0), 0, -4)); trk('nose', f, (x + 128, 0, RAIL_Z + 3))
-    UPD = upd
-
-
-# ---- S02 side elevation: 467 m, no piers in river, where does the weight go ----
-def sh_span():
-    global UPD
-    env(fogkw=dict(n=22, zr=(110, 260), dens=0.6))
-    T = train(-330)
-    c = camera(24, (1, 40000))
-    def upd(f):
-        campath(c, f, [(1, (-120, -960, 235), (0, 0, 222), 19), (155, (-95, -820, 250), (0, 0, 232), 19.5)], ease_all=eio)
-        xtrain(T, -330 + 0.9 * f)
-        clouds_update(f, 0.5)
-        trk('spL', f, (-ARCH_HALF, yr(-ARCH_HALF, -1), ZS)); trk('spR', f, (ARCH_HALF, yr(ARCH_HALF, -1), ZS))
-        trk('river', f, (river_x(-60), -60, -4)); trk('crown', f, (0, -8, zb(0)))
-        trk('train', f, (-330 + 0.9 * f + 65, 0, RAIL_Z + 2))
-        trk('deck0', f, (-330 + 0.9 * f + 65, 0, DECK_BOT))
-    UPD = upd
-
-
-BUILD = {'S01': sh_hook, 'S02': sh_span}
-
-
-# ---- S03 wind question: under the deck, clouds racing past, train overhead ----
-def sh_windq():
-    global UPD
-    env(fogkw=dict(n=34, zr=(250, 345), yr=(-500, 500), dens=0.55, size=(260, 180), xr=(-150, 250)))
-    T = train(-120)
-    c = camera(20, (1, 40000))
-    def upd(f):
-        campath(c, f, [(1, (52, -40, 318), (95, 6, 356), 18), (91, (78, -34, 324), (112, 6, 358), 19)])
-        cam_shake(c, f, 0.35)
-        xtrain(T, -120 + 1.0 * f)
-        clouds_update(f, -5.0)
-        trk('deck', f, (100, 0, RAIL_Z)); trk('crown', f, (60, -10, zt(60)))
-    UPD = upd
-
-
-# ---- S04 title + Eiffel comparison ----
-def sh_eiffel():
-    global UPD
-    env(fogkw=dict(n=24, zr=(120, 250), dens=0.55))
-    T = train(-700)
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=f'{A}/models/eiffel/scene.gltf')
-    new = [o for o in bpy.data.objects if o not in before]
-    E = link(bpy.data.objects.new('eiffel', None))
-    em = principled_mat('eiffel_paint', (0.16, 0.1, 0.065), 0.55, 0.3)
-    add_haze(em, (0.5, 0.42, 0.36), HK, 1.0)
-    for o in new:
-        if o.parent is None: o.parent = E
-        if o.type == 'MESH':
-            o.data.materials.clear(); o.data.materials.append(em)
-    sc = 330.0 / 120.9
-    E.scale = (sc,) * 3
-    E.location = (river_x(0) - 2, 0, -400)
-    c = camera(22, (1, 40000))
-    def upd(f):
-        campath(c, f, [(1, (560, -700, 640), (-40, 60, 250), 22), (45, (330, -830, 480), (0, 0, 230), 21),
-                       (151, (-80, -840, 215), (0, 0, 205), 19)])
-        k = eio((f - 48) / 62)
-        E.location.z = lerp(-400, -4, k)
-        xtrain(T, -700 + 0.9 * f)
-        clouds_update(f, 0.5)
-        trk('etop', f, (0, 0, E.location.z + 330)); trk('deck', f, (-130, 0, RAIL_Z)); trk('decktop', f, (0, 0, RAIL_Z))
-        trk('river', f, (0, 0, -4)); trk('bridge', f, (0, 0, 250))
-    UPD = upd
-
-
-# ---- construction (S08 wide crane, S09 gap closes + last piece) ----
-PYL_B, PYL_K = (-470.0, 105.0), (445.0, 127.0)
-
-
-def construction_scene():
-    B = env(bridge_kw=dict(cols=False, deck=False, ohe=False), fogkw=dict(n=18, zr=(100, 220), dens=0.5))
-    mods = [clip_mod(B[k]) for k in ('chords', 'web', 'brace')]
-    sm = MATS['steel']
-    # last piece copies (keep only crown)
-    piece = link(bpy.data.objects.new('piece', None))
-    pmods = []
-    for k in ('chords', 'web', 'brace'):
-        o = B[k].copy(); o.data = B[k].data; link(o)
-        for md in list(o.modifiers):
-            if md.type == 'NODES': o.modifiers.remove(md)
-        pmods.append(clip_mod(o, invert=True)); o.parent = piece
-    # pylons + temporary towers (static)
-    Pb = Beams()
-    zb_ = hgt(PYL_B[0], 0) - 2; zk_ = hgt(PYL_K[0], 0) - 2
-    lattice_tower(Pb, PYL_B[0], 0, zb_, PYL_B[1], 22, 8, leg=1.6)
-    lattice_tower(Pb, PYL_K[0], 0, zk_, PYL_K[1], 24, 8, leg=1.6)
-    for sx in (-1, 1):
-        x = sx * 262; g = hgt(x, 0)
-        lattice_tower(Pb, x, 0, g - 2, 452 - g, 18, 7, leg=1.2, br=0.5)
-    Pb.obj('pylons', principled_mat('pylon', (0.55, 0.3, 0.08), 0.5, 0.2), 0.04)
-    topB = Vector((PYL_B[0], 0, zb_ + PYL_B[1])); topK = Vector((PYL_K[0], 0, zk_ + PYL_K[1]))
-    cab = Beams()
-    def cpos(u, y):
-        p = topB.lerp(topK, u); p.z -= 4 * 38 * u * (1 - u); p.y = y; return p
-    for y in (-5, 5):
-        for i in range(60):
-            cab.add(cpos(i / 60, y), cpos((i + 1) / 60, y), 0.3, 0.3, tag=0)
-    # back-stays of pylons
-    for top, sx in ((topB, -1), (topK, 1)):
-        for y in (-12, 12):
-            g = Vector((top.x + sx * 160, y, hgt(top.x + sx * 160, y) - 1))
-            cab.add(top, g, 0.3, 0.3, tag=0)
-    cm_ = principled_mat('cable', (0.08, 0.08, 0.08), 0.4, 0.8)
-    cab.obj('crane_cables', cm_)
-    # trolley + hanging segment
-    tro = link(bpy.data.objects.new('trolley', None))
-    tb = Beams(); tb.add((-4, 0, 0), (4, 0, 0), 3, 14, tag=0)
-    to = tb.obj('trolley_box', principled_mat('troll', (0.6, 0.45, 0.05), 0.5)); to.parent = tro
-    seg = Beams()
-    seg.add((-6, -5, -60), (6, -5, -60), 2.6, 3.0, tag=0); seg.add((-6, 5, -60), (6, 5, -60), 2.6, 3.0, tag=0)
-    seg.add((-6, -5, -60), (-6, 5, -60), 1.0, 1.0, tag=0); seg.add((6, -5, -60), (6, 5, -60), 1.0, 1.0, tag=0)
-    so = seg.obj('seg', sm, 0.08); so.parent = tro
-    rope = Beams()
-    for xx in (-5, 5):
-        for yy in (-5, 5): rope.add((xx * 0.4, yy * 0.4, 0), (xx, yy, -58.5), 0.12, 0.12, tag=0)
-    ro = rope.obj('ropes', cm_); ro.parent = tro
-    st = {'stays': None}
-    def stays(gap):
-        if st['stays']: bpy.data.objects.remove(st['stays'], do_unlink=True)
-        b = Beams()
-        for sx in (-1, 1):
-            top = Vector((sx * 262, 0, 452))
-            for k in range(1, 7):
-                xa = sx * (ARCH_HALF - k * 32)
-                if abs(xa) < gap / 2 + 1: continue
-                for side in (-1, 1):
-                    b.add(top + Vector((0, side * 3, 0)), (xa, yr(xa, side, True), zt(xa) + 1.5), 0.22, 0.22, tag=0)
-            for side in (-1, 1):
-                g = Vector((sx * 380, side * 20, hgt(sx * 380, side * 20)))
-                b.add(top, g, 0.3, 0.3, tag=0)
-        st['stays'] = b.obj('stays', cm_)
-    return dict(mods=mods, pmods=pmods, piece=piece, tro=tro, cpos=cpos, stays=stays, topB=topB, topK=topK)
-
-
-def sh_crane():
-    global UPD
-    C = construction_scene()
-    for md in C['mods']: set_gap(md, 150)
-    for md in C['pmods']: set_gap(md, 0)
-    C['stays'](150)
-    c = camera(22, (1, 40000))
-    def upd(f):
-        campath(c, f, [(1, (-260, -800, 560), (0, 0, 330), 20), (187, (-120, -700, 500), (0, 0, 320), 20)], ease_all=eio)
-        u = lerp(0.12, 0.42, eio(f / 187))
-        C['tro'].location = C['cpos'](u, 0)
-        clouds_update(f, 0.4)
-        trk('pylK', f, tuple(C['topK'])); trk('pylB', f, tuple(C['topB']))
-        trk('pylKb', f, (PYL_K[0], 0, hgt(PYL_K[0], 0))); trk('pylBb', f, (PYL_B[0], 0, hgt(PYL_B[0], 0)))
-        trk('cmid', f, tuple(C['cpos'](0.5, 0)))
-    UPD = upd
-
-
-def sh_close():
-    global UPD
-    C = construction_scene()
-    c = camera(24, (1, 40000))
-    last = {'g': None}
-    def upd(f):
-        g = lerp(150, 26, eio(f / 75)) if f < 75 else 26
-        if last['g'] != g:
-            for md in C['mods']: set_gap(md, g)
-            C['stays'](g); last['g'] = g
-        for md in C['pmods']: set_gap(md, 26)
-        # last piece: hangs from trolley above crown, lowers in f 75..110
-        k = eio((f - 70) / 42)
-        drop = lerp(70, 0, k)
-        C['piece'].location = (0, 0, drop)
-        C['tro'].location = (0, 0, zt(0) + 1.5 + drop + 64)
-        C['tro'].hide_render = f > 118
-        for o in C['tro'].children: o.hide_render = f > 118 or o.name.startswith('seg')
-        campath(c, f, [(1, (-260, -720, 470), (0, 0, 320), 24), (75, (-140, -420, 400), (0, 0, 335), 26),
-                       (163, (-45, -150, 352), (0, 0, 340), 28)])
-        clouds_update(f, 0.4)
-        trk('joint', f, (0, -8, zt(0)))
-    UPD = upd
-
-
-# ---- S10 wind: 266 km/h, ribs lean inward (cut to orthographic end view at f126) ----
-def sh_wind():
-    global UPD
-    B = env(fogkw=dict(n=30, zr=(150, 300), yr=(-600, 250), dens=0.6))
-    T = train(-500)
-    rm = steel_mat('steel_rib', hk=HK)
-    for k in ('chords', 'web', 'brace'):
-        B[k].data.materials[0] = rm
-    c = camera(19, (1, 40000))
-    CUT = 126
-    def upd(f):
-        if f < CUT:
-            c.data.type = 'PERSP'
-            campath(c, f, [(1, (60, 640, 330), (0, 0, 290), 18), (125, (40, 520, 322), (0, 0, 292), 18)], ease_all=eio)
-            cam_shake(c, f, 0.6)
-        else:
-            c.data.type = 'ORTHO'; c.data.ortho_scale = lerp(250, 215, eio((f - CUT) / 116))
-            c.data.clip_start = 1
-            look(c, (-205, 0, 268 + 4 * eio((f - CUT) / 116)), (500, 0, 268 + 4 * eio((f - CUT) / 116)))
-        clouds_update(f, -4.5)
-        for o in CLOUDS: o.hide_render = f >= CUT
-        xtrain(T, -500 + 0.8 * f)
-        set_glow(rm, eio((f - 150) / 30) * 3.0)
-        trk('crown', f, (0, 0, zt(0))); trk('ribL', f, (100, yr(100, -1), zb(100))); trk('ribR', f, (100, yr(100, 1), zb(100)))
-        trk('spL', f, (ARCH_HALF, yr(ARCH_HALF, -1), ZS)); trk('spR', f, (ARCH_HALF, yr(ARCH_HALF, 1), ZS))
-        trk('ctop', f, (0, 0, DECK_TOP + 6))
-    UPD = upd
-
-
-# ---- S11 anemometer + signal ----
-def sh_signal():
-    global UPD
-    env(fogkw=dict(n=20, zr=(200, 330), dens=0.5))
-    X0 = 150.0
-    gm = principled_mat('anemo', (0.75, 0.75, 0.76), 0.3, 0.6)
-    pole = Beams(); pole.add((X0, 6.9, DECK_TOP + 0.5), (X0, 6.9, DECK_TOP + 6.2), 0.14, 0.14, tag=0)
-    pole.obj('anemo_pole', gm)
-    rot = link(bpy.data.objects.new('anemo_rot', None)); rot.location = (X0, 6.9, DECK_TOP + 6.4)
-    hub = uv_sphere('hub', 0.12, 16, 8); set_mat(hub, gm); hub.parent = rot
-    for i in range(3):
-        a = i * 2 * math.pi / 3
-        arm = Beams(); arm.add((0, 0, 0), (0.55 * math.cos(a), 0.55 * math.sin(a), 0), 0.03, 0.03, tag=0)
-        ao = arm.obj('arm', gm); ao.parent = rot
-        cup = uv_sphere('cup', 0.13, 20, 10, (0.55 * math.cos(a), 0.55 * math.sin(a), 0)); cup.scale = (1, 1, 1)
-        cup.rotation_euler = (0, math.pi / 2, a + math.pi / 2)
-        bm_ = bmesh.new(); bm_.from_mesh(cup.data)
-        bmesh.ops.delete(bm_, geom=[v for v in bm_.verts if v.co.z > 0.01], context='VERTS'); bm_.to_mesh(cup.data); bm_.free()
-        sol = cup.modifiers.new('s', 'SOLIDIFY'); sol.thickness = 0.01
-        set_mat(cup, gm); cup.parent = rot
-    vane = Beams(); vane.add((0, 0, -0.35), (0, 0, -0.15), 0.05, 0.05, tag=0); vane.obj('vane', gm).parent = rot
-    # signal
-    blk = principled_mat('sigblk', (0.01, 0.01, 0.01), 0.5)
-    sg = Beams(); xs = X0 + 3.2; ys = 3.4
-    sg.add((xs, ys, DECK_TOP + 0.6), (xs, ys, DECK_TOP + 5.6), 0.22, 0.22, tag=0)
-    sg.add((xs, ys, DECK_TOP + 4.0), (xs, ys, DECK_TOP + 6.2), 0.25, 0.8, up=(1, 0, 0), tag=0)
-    sg.obj('signal', blk)
-    lamps = {}
-    for nm, z, col in (('red', DECK_TOP + 5.75, (1.0, 0.04, 0.02)), ('green', DECK_TOP + 4.45, (0.1, 1.0, 0.35))):
-        l = uv_sphere('lamp_' + nm, 0.17, 20, 10, (xs - 0.14, ys, z)); l.scale = (0.4, 1, 1)
-        m = emission_mat('lm_' + nm, col, 0.0); set_mat(l, m); lamps[nm] = m
-        hood = Beams(); hood.add((xs - 0.13, ys, z + 0.2), (xs - 0.5, ys, z + 0.2), 0.45, 0.05, tag=0); hood.obj('hood', blk)
-    c = camera(40, (0.1, 40000))
-    c.data.dof.use_dof = True; c.data.dof.aperture_fstop = 2.0
-    TF = 57
-    def upd(f):
-        campath(c, f, [(1, (X0 - 5.0, 1.6, DECK_TOP + 3.0), (X0, 6.9, DECK_TOP + 6.1), 52),
-                       (36, (X0 - 4.7, 1.4, DECK_TOP + 3.1), (X0, 6.9, DECK_TOP + 6.1), 50),
-                       (54, (X0 - 4.5, 1.2, DECK_TOP + 3.2), (xs, ys, DECK_TOP + 5.1), 44),
-                       (89, (X0 - 4.3, 1.0, DECK_TOP + 3.3), (xs, ys, DECK_TOP + 5.15), 46)])
-        tgt = Vector((X0, 6.9, DECK_TOP + 6.3)) if f < TF - 12 else Vector((xs, ys, DECK_TOP + 5.2))
-        c.data.dof.focus_distance = (tgt - c.location).length
-        rot.rotation_euler = (0, 0, f * 0.85)
-        on_r = 1.0 if f >= TF else 0.0
-        lamps['red'].node_tree.nodes['Emission'].inputs[1].default_value = 22.0 * on_r
-        lamps['green'].node_tree.nodes['Emission'].inputs[1].default_value = 16.0 * (1 - on_r)
-        clouds_update(f, -3)
-        trk('anemo', f, (X0, 6.9, DECK_TOP + 6.4)); trk('sig', f, (xs, ys, DECK_TOP + 5.75)); trk('sigg', f, (xs, ys, DECK_TOP + 4.45))
-    UPD = upd
-
-
-# ---- S13 one pier removed ----
-def sh_pier():
-    global UPD
-    PX = -445
-    B = env(bridge_kw=dict(skip_pier=PX))
-    sm2 = steel_mat('steel_p', hk=HK); cm2 = concrete_mat('conc_p', hk=HK)
-    glow_color(sm2, (1.0, 0.05, 0.03)); glow_color(cm2, (1.0, 0.05, 0.03))
-    fs = add_fade(sm2); fc = add_fade(cm2)
-    build_bridge(arch=False, deck=False, cols=False, mats={'steel': sm2, 'concrete': cm2}, only_piers=[PX], sfx='_x')
-    T = train(-760)
-    c = camera(24, (1, 40000))
-    def upd(f):
-        campath(c, f, [(1, (-520, -125, 318), (-445, 0, 322), 24), (107, (-510, -140, 324), (-435, 0, 334), 24)], ease_all=eio)
-        g = eio(f / 18) * 9.0
-        a = 1 - eio((f - 30) / 22)
-        set_glow(sm2, g); set_glow(cm2, g)
-        fs.outputs[0].default_value = a; fc.outputs[0].default_value = a
-        xtrain(T, -640 + 0.36 * f)
-        clouds_update(f, 0.4)
-        trk('pier', f, (PX, 0, 300)); trk('pierb', f, (PX, 0, hgt(PX, 0))); trk('train', f, (-640 + 0.36 * f + 65, 0, RAIL_Z + 3))
-    UPD = upd
-
-
-# ---- S14 ending: sea of clouds, shoulders of the mountains, loop back to the train ----
-def sh_end():
-    global UPD
-    B = env(elev=4.5, fogkw=dict(n=70, zr=(235, 335), yr=(-1500, 1500), dens=0.9, size=(520, 360), em=0.7, col=(1.0, 0.92, 0.84)))
-    T = train(-716)
-    rm = steel_mat('steel_rib', hk=HK); B['chords'].data.materials[0] = rm
-    pm = concrete_mat('ped_g', hk=HK); B['ped'].data.materials[0] = pm
-    c = camera(24, (1, 40000))
-    def xt(f): return -470 + 0.9 * (f - 273)
-    OFF = (150, -24, 362.5); TOFF = (95, 1, 359.5)
-    def upd(f):
-        x = xt(f)
-        if f <= 175:
-            campath(c, f, [(1, (-200, -560, 455), (0, 60, 300), 22), (175, (-80, -1350, 560), (0, 40, 280), 22)], ease_all=eio)
-        else:
-            k = eio((f - 175) / 98)
-            l0 = Vector((-80, -1350, 560)); t0 = Vector((0, 40, 280))
-            l1 = Vector((x + OFF[0], OFF[1], OFF[2])); t1 = Vector((x + TOFF[0], TOFF[1], TOFF[2]))
-            mid = (l0 + l1) / 2 + Vector((0, 0, 60))
-            lo = (1 - k) ** 2 * l0 + 2 * (1 - k) * k * mid + k * k * l1
-            look(c, lo, t0.lerp(t1, k)); c.data.lens = lerp(22, 30, k)
-        g = eio((f - 115) / 30) * (1 - eio((f - 185) / 30)) * 3.5
-        set_glow(rm, g); set_glow(pm, g * 1.3)
-        xtrain(T, x)
-        clouds_update(f, 0.5)
-        trk('spL', f, (-ARCH_HALF - 5, 0, ZS)); trk('spR', f, (ARCH_HALF + 5, 0, ZS)); trk('crown', f, (0, 0, zt(0)))
-    UPD = upd
-
-
-BUILD.update({'S03': sh_windq, 'S04': sh_eiffel, 'S08': sh_crane, 'S09': sh_close, 'S10': sh_wind,
-              'S11': sh_signal, 'S13': sh_pier, 'S14': sh_end})
-
-# ---------------- reel55 schematic / studio shots ----------------
-ORANGE = (1.0, 0.36, 0.06)
-PALE = (0.55, 0.72, 1.0)
-
-
-def schem_world(col=(0.006, 0.010, 0.018), strength=1.0):
-    CLAMP[0] = False
-    w = world_color(col, strength)
-    S.view_settings.look = 'AgX - Medium High Contrast'
+    bg = w.node_tree.nodes['Background']; bg.inputs[0].default_value = (*col, 1); bg.inputs[1].default_value = strength
     return w
 
 
-def curve_obj(name, pts, bevel, mat, closed=False, res=2):
-    cd = bpy.data.curves.new(name, 'CURVE'); cd.dimensions = '3D'
-    sp = cd.splines.new('POLY'); sp.points.add(len(pts) - 1)
-    for i, p in enumerate(pts): sp.points[i].co = (*p, 1)
-    sp.use_cyclic_u = closed
-    cd.bevel_depth = bevel; cd.bevel_resolution = res; cd.use_fill_caps = True
-    o = link(bpy.data.objects.new(name, cd)); o.data.materials.append(mat)
-    return o
+# ======================================================================= globe
+def dirll(lat, lon, r=1.0):
+    la, lo = math.radians(lat), math.radians(lon)
+    return Vector((math.cos(la) * math.cos(lo), math.cos(la) * math.sin(lo), math.sin(la))) * r
 
 
-def emis(name, col, s): return emission_mat(name, col, s)
+def sphere(name, r, seg=256, ring=128):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=ring, radius=r)
+    ob = bpy.context.object; ob.name = name
+    me = ob.data
+    vi = np.zeros(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', vi)
+    co = np.zeros(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3) / r
+    lon = np.arctan2(co[:, 1], co[:, 0]); lat = np.arcsin(np.clip(co[:, 2], -1, 1))
+    u = (lon + np.pi) / (2 * np.pi); v = (lat + np.pi / 2) / np.pi
+    uv = np.stack([u[vi], v[vi]], -1)
+    ls = np.zeros(len(me.polygons), np.int32); me.polygons.foreach_get('loop_start', ls)
+    lt = np.zeros(len(me.polygons), np.int32); me.polygons.foreach_get('loop_total', lt)
+    for s_, n_ in zip(ls, lt):
+        us = uv[s_:s_ + n_, 0]
+        if us.max() - us.min() > 0.5: uv[s_:s_ + n_, 0] = np.where(us < 0.5, us + 1, us)
+    me.uv_layers[0].data.foreach_set('uv', uv.ravel())
+    for p in me.polygons: p.use_smooth = True
+    return ob
 
 
-def set_emis(m, s):
-    m.node_tree.nodes['Emission'].inputs[1].default_value = s
-
-
-def slate_mat(name='slate', col=(0.035, 0.045, 0.06), alpha=None):
-    m = principled_mat(name, col, 0.65)
-    return m
-
-
-def cone_obj(name, r, h, mat, loc, direction):
-    bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=True, segments=24, radius1=r, radius2=0, depth=h,
-                                            matrix=Matrix.Translation((0, 0, -h / 2)))
-    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
-    o = link(bpy.data.objects.new(name, me)); o.data.materials.append(mat)
-    o.location = loc
-    o.rotation_euler = Vector(direction).to_track_quat('Z', 'Y').to_euler()  # tip points along direction
-    return o
-
-
-def arrow(name, p_tip, direction, length, r, mat):
-    d = Vector(direction).normalized(); tip = Vector(p_tip)
-    head = cone_obj(name + '_h', r * 2.4, r * 5, mat, tip, d)
-    shaft = curve_obj(name + '_s', [tuple(tip - d * (r * 4.5)), tuple(tip - d * length)], r, mat)
-    return head, shaft
-
-
-# ---- S05: beam vs arch, compression into the rock ----
-def sh_schem_arch():
-    global UPD
-    schem_world()
-    # gorge section slab from the real terrain profile
-    xs = np.linspace(-640, 640, 161)
-    prof = [(float(x), max(-7.0, hgt(float(x), 0))) for x in xs]
-    bot = -90
-    verts = []
-    for x, z in prof:
-        verts += [(x, -40, z), (x, 40, z), (x, -40, bot), (x, 40, bot)]
-    F = []
-    n = len(prof)
-    for i in range(n - 1):
-        a, b = 4 * i, 4 * (i + 1)
-        F += [(a, b, b + 1, a + 1), (a + 2, a, b, b + 2), (a + 1, b + 1, b + 3, a + 3), (a + 2, b + 2, b + 3, a + 3)]
-    slab = mesh_np('gorge_slab', verts, F, slate_mat('slab', (0.03, 0.04, 0.055)))
-    line_m = emis('pale', PALE, 1.6)
-    outline = curve_obj('outline', [(x, -41, z) for x, z in prof], 1.4, line_m)
-    river = curve_obj('river', [(-58, -41.5, -6), (58, -41.5, -6)], 2.5, emis('riv', (0.2, 0.55, 1.0), 4))
-    # flat beam + load
-    bm_m = principled_mat('beam', (0.08, 0.1, 0.13), 0.5, 0.0, emit=(1.0, 0.08, 0.03), es=0.0)
-    xsb = np.linspace(-430, 430, 87)
-    bv = []
-    for x in xsb: bv += [(x, -8, 350), (x, 8, 350), (x, 8, 360), (x, -8, 360)]
-    bf = []
-    for i in range(len(xsb) - 1):
-        a, b = 4 * i, 4 * (i + 1)
-        bf += [(a, b, b + 1, a + 1), (a + 1, b + 1, b + 2, a + 2), (a + 2, b + 2, b + 3, a + 3), (a + 3, b + 3, b, a)]
-    beam = mesh_np('beam', bv, bf, bm_m)
-    BV0 = np.array(bv, np.float32)
-    load = mesh_np('load', [(-30, -8, 360), (30, -8, 360), (30, 8, 360), (-30, 8, 360), (-30, -8, 378), (30, -8, 378), (30, 8, 378), (-30, 8, 378)],
-                   [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], emis('loadm', ORANGE, 3))
-    # ghost pillars
-    pil_m = emis('pil', (1.0, 0.12, 0.08), 2.0); pf = add_fade(pil_m, 0.6)
-    pillars = []
-    for x in (-150, 0, 150):
-        g = max(-7, hgt(x, 0))
-        p = mesh_np(f'pil{x}', [(x - 9, -10, 0), (x + 9, -10, 0), (x + 9, 10, 0), (x - 9, 10, 0), (x - 9, -10, 1), (x + 9, -10, 1), (x + 9, 10, 1), (x - 9, 10, 1)],
-                    [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], pil_m)
-        p.location.z = g; p['g'] = g; pillars.append(p)
-    # arch (orange) + deck + columns (pale)
-    or_m = emis('orange', ORANGE, 0.0)
-    N = 60
-    left = [(-ARCH_HALF + ARCH_HALF * i / N, -42, zb(-ARCH_HALF + ARCH_HALF * i / N) + 6) for i in range(N + 1)]
-    right = [(ARCH_HALF - ARCH_HALF * i / N, -42, zb(ARCH_HALF - ARCH_HALF * i / N) + 6) for i in range(N + 1)]
-    aL = curve_obj('archL', left, 5.0, or_m); aR = curve_obj('archR', right, 5.0, or_m)
-    for a in (aL, aR): a.data.bevel_factor_end = 0.0
-    dk_m = emis('deckm', PALE, 0.0)
-    deck = curve_obj('deckline', [(-640, -42, 354), (640, -42, 354)], 3.0, dk_m)
-    colsc = []
-    for x in COLS + [-250, 250]:
-        z0 = zt(x) if abs(x) < ARCH_HALF else hgt(x, 0)
-        colsc.append(curve_obj(f'col{x}', [(x, -42, z0), (x, -42, 352)], 1.4, dk_m))
-    # pulses travelling crown -> springings, thrust arrows, rock glow
-    pul_m = emis('pulse', (1.0, 0.6, 0.2), 0.0)
-    pulses = [uv_sphere(f'pu{i}', 7, 16, 8) for i in range(12)]
-    for p in pulses: set_mat(p, pul_m)
-    th_m = emis('thrust', ORANGE, 0.0)
-    arrows = []
-    for sx in (-1, 1):
-        x = sx * ARCH_HALF
-        slope = Vector((sx * 1.0, 0, -2 * RB / ARCH_HALF)).normalized()
-        h, s_ = arrow(f'thr{sx}', (x + slope.x * 40, -44, ZS + 6 + slope.z * 40), slope, 95, 4.0, th_m)
-        arrows += [h, s_]
-    rg_m = emis('rockglow', ORANGE, 0.0)
-    rg = []
-    for sx in (-1, 1):
-        d = uv_sphere(f'rg{sx}', 1.0, 32, 16, (sx * (ARCH_HALF + 30), -40.5, ZS - 35)); d.scale = (70, 0.2, 55)
-        rm = emission_mat(f'rgm{sx}', ORANGE, 0.0)
-        # radial falloff via transparent mix on object coords
-        nt = NT(rm); out = [n_ for n_ in nt.n if n_.type == 'OUTPUT_MATERIAL'][0]
-        em = nt.n['Emission']; tc = nt.new('ShaderNodeTexCoord'); ln = nt.new('ShaderNodeVectorMath', operation='LENGTH')
-        nt.l.new(tc.outputs['Object'], ln.inputs[0]); mr = nt.new('ShaderNodeMapRange', i_1=1.0, i_2=0.0)
-        nt.l.new(ln.outputs['Value'], mr.inputs[0]); pw = nt.new('ShaderNodeMath', operation='POWER', i_1=2.0); nt.ln(mr, pw)
-        tr = nt.new('ShaderNodeBsdfTransparent'); mx = nt.new('ShaderNodeMixShader')
-        nt.ln(pw, mx, 0, 0); nt.ln(tr, mx, 0, 1); nt.ln(em, mx, 0, 2); nt.ln(mx, out, 0, 0)
-        set_mat(d, rm); rg.append(rm)
-    c = camera(60, (1, 20000))
-    def upd(f):
-        campath(c, f, [(1, (0, -1650, 170), (0, 0, 175), 52), (110, (-60, -1600, 190), (0, 0, 180), 52),
-                       (282, (30, -1560, 200), (0, 0, 195), 54)])
-        outline.data.bevel_factor_end = eio(f / 28)
-        # beam + load
-        vis_b = 1.0 if f < 112 else 0.0
-        beam.hide_render = f >= 116 or f < 14; load.hide_render = beam.hide_render
-        lx = lerp(-520, 0, eio((f - 30) / 40))
-        load.location.x = lx; load.location.y = -1
-        sag = 46 * eio((f - 55) / 40)
-        V = BV0.copy(); V[:, 2] -= sag * np.clip(1 - (V[:, 0] / 430.0) ** 2, 0, 1)
-        beam.data.vertices.foreach_set('co', V.ravel()); beam.data.update()
-        load.location.z = -sag * max(0, 1 - (lx / 430.0) ** 2)
-        bm_m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = 4.0 * eio((f - 70) / 25)
-        # pillars try (rise), then fade
-        for i, p in enumerate(pillars):
-            k = eio((f - 82 - i * 4) / 18)
-            p.scale.z = max(0.001, k * (352 - p['g']))
-            p.hide_render = f < 82 or f > 128
-        pf.outputs[0].default_value = 0.6 * (1 - eio((f - 112) / 14))
-        # arch draws
-        k = eio((f - 116) / 38)
-        for a in (aL, aR): a.data.bevel_factor_end = k
-        set_emis(or_m, 6.0 * min(1, k * 3) + (3.0 * eio((f - 170) / 20)))
-        set_emis(dk_m, 1.6 * eio((f - 140) / 22))
-        for o_ in colsc + [deck]: o_.hide_render = f < 140
-        # pulses
-        on = eio((f - 168) / 10)
-        set_emis(pul_m, 14 * on)
-        for i, p in enumerate(pulses):
-            side = -1 if i % 2 else 1
-            t = ((f - 168) / 46.0 + (i // 2) / 6.0) % 1.0
-            x = side * ARCH_HALF * t
-            p.location = (x, -46, zb(x) + 6)
-            p.scale = (1, 1, 1) if f >= 168 else (0.001,) * 3
-        set_emis(th_m, 9 * eio((f - 196) / 20))
-        for a in arrows: a.hide_render = f < 196
-        for m in rg: set_emis(m, (6.0 + 2.0 * math.sin(f * 0.25)) * eio((f - 206) / 25))
-        trk('springL', f, (-ARCH_HALF, -42, ZS)); trk('springR', f, (ARCH_HALF, -42, ZS)); trk('crown', f, (0, -42, zt(0)))
-        trk('beam', f, (0, -42, 350 - sag)); trk('pil', f, (0, -42, 180)); trk('deck', f, (0, -42, 354))
-    UPD = upd
-
-
-# ---- S06: fort stone arch, every stone presses the next ----
-def stone_mat(name, base=(0.36, 0.3, 0.23)):
-    m, nt = mat_new(name)
-    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.85)
-    tc = nt.new('ShaderNodeTexCoord')
-    nz = nt.new('ShaderNodeTexNoise', i_Scale=3.0, i_Detail=10, i_Roughness=0.7); nt.l.new(tc.outputs['Object'], nz.inputs['Vector'])
-    vo = nt.new('ShaderNodeTexVoronoi', i_Scale=6.0); nt.l.new(tc.outputs['Object'], vo.inputs['Vector'])
-    cr = nt.new('ShaderNodeValToRGB'); nt.l.new(nz.outputs['Fac'], cr.inputs[0])
-    cr.color_ramp.elements[0].color = (base[0] * 0.55, base[1] * 0.55, base[2] * 0.55, 1); cr.color_ramp.elements[1].color = (*base, 1)
-    nt.l.new(cr.outputs[0], p.inputs['Base Color'])
-    ad = nt.new('ShaderNodeMath', operation='ADD'); nt.l.new(nz.outputs['Fac'], ad.inputs[0]); nt.l.new(vo.outputs['Distance'], ad.inputs[1])
-    bp = nt.new('ShaderNodeBump', i_Strength=0.5, i_Distance=0.05); nt.ln(ad, bp, 0, 'Height'); nt.l.new(bp.outputs[0], p.inputs['Normal'])
-    ev = nt.new('ShaderNodeValue', name='glow'); ev.outputs[0].default_value = 0.0
-    p.inputs['Emission Color'].default_value = (*ORANGE, 1); nt.l.new(ev.outputs[0], p.inputs['Emission Strength'])
-    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
-    return m
-
-
-def block(name, x0, x1, z0, z1, y0, y1, mat, bev=0.04, jitter=0.0):
-    V = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
-    o = mesh_np(name, V, [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], mat)
-    if bev:
-        b = o.modifiers.new('bv', 'BEVEL'); b.width = bev; b.segments = 2
-    return o
-
-
-def sh_stone():
-    global UPD
-    schem_world((0.004, 0.006, 0.011))
-    R1, R2, D = 3.2, 4.7, 2.2
-    NV = 15
-    vmats = []
-    vous = []
-    for i in range(NV):
-        a0 = math.pi * i / NV + 0.006; a1 = math.pi * (i + 1) / NV - 0.006
-        V = []
-        for (r, a) in ((R1, a0), (R1, a1), (R2, a1), (R2, a0)):
-            V.append((r * math.cos(a), -D / 2, 4.0 + r * math.sin(a)))
-        V += [(v[0], D / 2, v[2]) for v in V]
-        m = stone_mat(f'vs{i}', (0.42, 0.35, 0.27))
-        o = mesh_np(f'vous{i}', V, [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], m)
-        b = o.modifiers.new('bv', 'BEVEL'); b.width = 0.05; b.segments = 2
-        vmats.append(m); vous.append(o)
-    wm = stone_mat('wall', (0.3, 0.26, 0.21))
-    r = random.Random(4)
-    for row in range(16):
-        z0 = row * 0.62; z1 = z0 + 0.58
-        off = 0.6 if row % 2 else 0.0
-        x = -10.5 - off
-        while x < 10.5:
-            w = r.uniform(0.9, 1.5); xc = x + w / 2; zc = (z0 + z1) / 2
-            inside = (abs(xc) < R2 + 0.15 and zc < 4.0) or (math.hypot(xc, zc - 4.0) < R2 + 0.15 and zc >= 4.0)
-            if not inside:
-                block('wb', x + 0.03, x + w - 0.03, z0, z1, -D / 2 + r.uniform(0, 0.06), D / 2, wm, 0.03)
-            x += w
-    pm = stone_mat('pier', (0.34, 0.29, 0.23))
-    pms = []
-    for sx in (-1, 1):
-        for row in range(6):
-            z0 = row * 0.66; m_ = stone_mat(f'pr{sx}{row}', (0.36, 0.3, 0.24)); pms.append((sx, row, m_))
-            block('pierb', sx * R1 if sx > 0 else -R2, sx * R2 if sx > 0 else -R1, z0, z0 + 0.62, -D / 2, D / 2, m_, 0.04)
-    ground = plane('ground', 60, 40, (0, 0, 0)); set_mat(ground, stone_mat('gnd', (0.12, 0.11, 0.1)))
-    # lights
-    l1 = bpy.data.lights.new('key', 'AREA'); l1.energy = 1200; l1.size = 6; l1.color = (1.0, 0.8, 0.6)
-    lo = link(bpy.data.objects.new('key', l1)); look(lo, (-9, -10, 12), (0, 0, 4))
-    l2 = bpy.data.lights.new('fill', 'AREA'); l2.energy = 600; l2.size = 10; l2.color = (0.5, 0.65, 1.0)
-    lo2 = link(bpy.data.objects.new('fill', l2)); look(lo2, (12, -8, 5), (0, 0, 4))
-    c = camera(35, (0.05, 500))
-    order = [7]
-    for k in range(1, 8): order += [7 - k, 7 + k]
-    def upd(f):
-        campath(c, f, [(1, (-3.0, -19.5, 3.2), (0, 0, 4.3), 35), (112, (-1.2, -15.0, 3.6), (0, 0, 4.5), 36)], ease_all=eio)
-        for j, i in enumerate(order):
-            t0 = 10 + (j + 1) // 2 * 7
-            set_glow(vmats[i], 0.9 * eio((f - t0) / 8) * (0.75 + 0.25 * math.sin((f - t0) * 0.3)))
-        for sx, row, m_ in pms:
-            t0 = 10 + 8 * 7 + (5 - row) * 4
-            set_glow(m_, 0.8 * eio((f - t0) / 8))
-        trk('key', f, (0, -D / 2, 4.0 + R2)); trk('spL', f, (-R2, -D / 2, 4.0)); trk('spR', f, (R2, -D / 2, 4.0))
-    UPD = upd
-
-
-# ---- S07: hollow steel box + concrete, then the can test ----
-def can_mesh(name, r=0.6, h=1.6, seg=40, rings=28):
-    V = []
-    for j in range(rings + 1):
-        z = h * j / rings
-        for i in range(seg):
-            a = 2 * math.pi * i / seg; V.append((r * math.cos(a), r * math.sin(a), z))
-    V.append((0, 0, 0)); ci = len(V) - 1
-    F = []
-    for j in range(rings):
-        for i in range(seg):
-            a = j * seg + i; b = j * seg + (i + 1) % seg
-            F.append((a, b, b + seg, a + seg))
-    F2 = [(ci, (i + 1) % seg, i) for i in range(seg)]
+def patch(name, r, lat0, lat1, lon0, lon1, n=400):
+    """spherical lat/lon patch with 0..1 uv"""
+    la = np.linspace(lat1, lat0, n); lo = np.linspace(lon0, lon1, n)
+    LO, LA = np.meshgrid(np.radians(lo), np.radians(la))
+    co = np.stack([np.cos(LA) * np.cos(LO), np.cos(LA) * np.sin(LO), np.sin(LA)], -1).reshape(-1, 3) * r
+    idx = np.arange(n * n, dtype=np.int32).reshape(n, n)
+    q = np.stack([idx[:-1, :-1], idx[1:, :-1], idx[1:, 1:], idx[:-1, 1:]], -1).reshape(-1, 4)
     me = bpy.data.meshes.new(name)
-    me.from_pydata(V, [], [tuple(f) for f in F] + F2); me.update()
-    o = link(bpy.data.objects.new(name, me)); smooth(o)
-    sol = o.modifiers.new('s', 'SOLIDIFY'); sol.thickness = 0.02
-    return o, np.array(V, np.float32)
+    me.vertices.add(len(co)); me.vertices.foreach_set('co', co.astype(np.float32).ravel())
+    nf = len(q)
+    me.loops.add(nf * 4); me.loops.foreach_set('vertex_index', q.ravel())
+    me.polygons.add(nf)
+    me.polygons.foreach_set('loop_start', np.arange(0, nf * 4, 4, dtype=np.int32))
+    me.polygons.foreach_set('loop_total', np.full(nf, 4, dtype=np.int32))
+    U, Vv = np.meshgrid(np.linspace(0, 1, n), np.linspace(1, 0, n))
+    uv = np.stack([U.ravel(), Vv.ravel()], -1).astype(np.float32)
+    me.uv_layers.new(name='UVMap'); me.uv_layers[0].data.foreach_set('uv', uv[q.ravel()].ravel())
+    me.update(calc_edges=True); me.polygons.foreach_set('use_smooth', np.ones(nf, dtype=bool)); me.update()
+    return link(bpy.data.objects.new(name, me))
 
 
-def can_mat(name):
-    m, nt = mat_new(name)
-    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.25, i_Metallic=1.0)
-    tc = nt.new('ShaderNodeTexCoord'); sp = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tc.outputs['Object'], sp.inputs[0])
-    band = nt.new('ShaderNodeMapRange', i_1=0.25, i_2=0.27); nt.l.new(sp.outputs['Z'], band.inputs[0])
-    band2 = nt.new('ShaderNodeMapRange', i_1=1.35, i_2=1.33); nt.l.new(sp.outputs['Z'], band2.inputs[0])
-    mn = nt.new('ShaderNodeMath', operation='MINIMUM'); nt.ln(band, mn, 0, 0); nt.ln(band2, mn, 0, 1)
-    mx = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(mn, mx, 0, 0)
-    mx.inputs[6].default_value = (0.8, 0.8, 0.82, 1); mx.inputs[7].default_value = (0.75, 0.2, 0.03, 1)
-    nt.l.new(mx.outputs[2], p.inputs['Base Color'])
-    mt = nt.new('ShaderNodeMapRange', i_3=1.0, i_4=0.3); nt.ln(mn, mt); nt.l.new(mt.outputs[0], p.inputs['Metallic'])
+def tex(nt, path, uv, nc=False, interp='Cubic'):
+    t = nt.new('ShaderNodeTexImage'); t.image = img(path, nc=nc); t.interpolation = interp; nt.ln(uv, t); return t
+
+
+def earth_mat():
+    m, nt = mat_new('earth')
+    uv = nt.new('ShaderNodeUVMap')
+    it = tex(nt, f'{A}/earth/day4k.jpg', uv)
+    hs = nt.new('ShaderNodeHueSaturation', i_Saturation=1.18, i_Value=1.12); nt.l.new(it.outputs[0], hs.inputs['Color'])
+    bc = nt.new('ShaderNodeBrightContrast', i_Bright=0.02, i_Contrast=0.08); nt.ln(hs, bc)
+    col = bc.outputs[0]
+    sp = tex(nt, f'{A}/earth/spec4k.png', uv, nc=True)
+    # ocean tint: lift oceans to a clean bright blue
+    ocol = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MIX'); nt.l.new(sp.outputs[0], ocol.inputs[0])
+    nt.l.new(col, ocol.inputs[6])
+    om = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', i_0=1.0); nt.l.new(col, om.inputs[6]); om.inputs[7].default_value = (1.25, 1.55, 1.9, 1)
+    ocm = nt.new('ShaderNodeMath', operation='MULTIPLY', name='oceank', i_1=0.55); nt.l.new(sp.outputs[0], ocm.inputs[0])
+    nt.l.new(ocm.outputs[0], ocol.inputs[0]); nt.l.new(om.outputs[2], ocol.inputs[7])
+    col = ocol.outputs[2]
+    # snow overlay (threshold animated)
+    sn = tex(nt, f'{A}/earth/snowP.png', uv, nc=True)
+    thr = nt.new('ShaderNodeValue', name='snowthr'); thr.outputs[0].default_value = 2.0
+    thr2 = nt.new('ShaderNodeMath', operation='ADD', i_1=0.07); nt.ln(thr, thr2)
+    smr = nt.new('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); nt.l.new(sn.outputs[0], smr.inputs[0]); nt.ln(thr, smr, 0, 1); nt.ln(thr2, smr, 0, 2)
+    smix = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(smr, smix); nt.l.new(col, smix.inputs[6]); smix.inputs[7].default_value = (0.95, 0.97, 1.0, 1)
+    col = smix.outputs[2]
+    # el nino + global warming warm overlays (emissive)
+    nn = tex(nt, f'{A}/earth/nino.png', uv, nc=True)
+    gw = tex(nt, f'{A}/earth/gw.png', uv, nc=True)
+    na = nt.new('ShaderNodeValue', name='nino'); na.outputs[0].default_value = 0.0
+    ga = nt.new('ShaderNodeValue', name='gwk'); ga.outputs[0].default_value = 0.0
+    n1 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.l.new(nn.outputs[0], n1.inputs[0]); nt.ln(na, n1, 0, 1)
+    g1 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.l.new(gw.outputs[0], g1.inputs[0]); nt.ln(ga, g1, 0, 1)
+    g2 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=0.55); nt.ln(g1, g2)
+    wsum = nt.new('ShaderNodeMath', operation='ADD', use_clamp=True); nt.ln(n1, wsum); nt.ln(g2, wsum, 0, 1)
+    ramp = nt.new('ShaderNodeValToRGB'); nt.ln(wsum, ramp)
+    el = ramp.color_ramp.elements
+    el[0].position = 0.0; el[0].color = (1.0, 0.72, 0.12, 1); el[1].position = 1.0; el[1].color = (0.8, 0.02, 0.01, 1)
+    e2 = el.new(0.45); e2.color = (1.0, 0.28, 0.02, 1)
+    wk = nt.new('ShaderNodeMapRange', i_1=0.1, i_2=0.4, interpolation_type='SMOOTHSTEP'); nt.ln(wsum, wk)
+    wmix = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(wk, wmix); nt.l.new(col, wmix.inputs[6]); nt.l.new(ramp.outputs[0], wmix.inputs[7])
+    col = wmix.outputs[2]
+    # ripple rings (heat spreading) around a center direction
+    geo = nt.new('ShaderNodeTexCoord')
+    nrm = nt.new('ShaderNodeVectorMath', operation='NORMALIZE'); nt.l.new(geo.outputs['Object'], nrm.inputs[0])
+    rc = nt.new('ShaderNodeCombineXYZ', name='ripc'); rc.inputs[0].default_value = 0; rc.inputs[1].default_value = 0; rc.inputs[2].default_value = 1
+    dt = nt.new('ShaderNodeVectorMath', operation='DOT_PRODUCT'); nt.ln(nrm, dt); nt.ln(rc, dt, 0, 1)
+    ac = nt.new('ShaderNodeMath', operation='ARCCOSINE'); nt.l.new(dt.outputs['Value'], ac.inputs[0])
+    rt = nt.new('ShaderNodeValue', name='ripT'); rt.outputs[0].default_value = -5.0
+    d1 = nt.new('ShaderNodeMath', operation='SUBTRACT'); nt.ln(ac, d1); nt.ln(rt, d1, 0, 1)
+    d2 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=26.0); nt.ln(d1, d2)
+    s1 = nt.new('ShaderNodeMath', operation='COSINE'); nt.ln(d2, s1)
+    s2 = nt.new('ShaderNodeMapRange', i_1=0.88, i_2=1.0); nt.ln(s1, s2)
+    fr_ = nt.new('ShaderNodeMath', operation='LESS_THAN'); nt.ln(ac, fr_); nt.ln(rt, fr_, 0, 1)
+    fall = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=2.6, i_3=1.0, i_4=0.15); nt.ln(ac, fall)
+    rk = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(s2, rk); nt.ln(fr_, rk, 0, 1)
+    rk2 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(rk, rk2); nt.ln(fall, rk2, 0, 1)
+    ra = nt.new('ShaderNodeValue', name='ripA'); ra.outputs[0].default_value = 0.0
+    rk3 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(rk2, rk3); nt.ln(ra, rk3, 0, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled'); nt.l.new(col, p.inputs['Base Color'])
+    rr = nt.new('ShaderNodeMapRange', i_3=0.82, i_4=0.42); nt.l.new(sp.outputs[0], rr.inputs[0]); nt.ln(rr, p, 0, 'Roughness')
+    hh = tex(nt, f'{A}/earth/earth_h.png', uv, nc=True)
+    bp = nt.new('ShaderNodeBump', i_Strength=0.45, i_Distance=0.003); nt.ln(hh, bp, 0, 'Height'); nt.ln(bp, p, 0, 'Normal')
+    # emission = warm glow + ripples
+    em1 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=0.45); nt.ln(wk, em1)
+    em2 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=1.6); nt.ln(rk3, em2)
+    emc = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(em2, emc)
+    nt.l.new(ramp.outputs[0], emc.inputs[6]); emc.inputs[7].default_value = (1.0, 0.32, 0.05, 1)
+    ems = nt.new('ShaderNodeMath', operation='ADD'); nt.ln(em1, ems); nt.ln(em2, ems, 0, 1)
+    nt.l.new(emc.outputs[2], p.inputs['Emission Color']); nt.ln(ems, p, 0, 'Emission Strength')
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
     return m
 
 
-def sh_box():
-    global UPD
-    schem_world((0.01, 0.014, 0.022))
-    sm = steel_mat('boxsteel', (0.33, 0.35, 0.37), haze=(0, 0, 0), hk=0.0)
-    cm = concrete_mat('fill', (0.5, 0.49, 0.46), haze=(0, 0, 0), hk=0.0)
-    # part A: hollow box (4 plates), axis along X
-    o_, t = 1.5, 0.14
-    A = link(bpy.data.objects.new('boxA', None))
-    for (y0, y1, z0, z1) in ((-o_, o_, -o_, -o_ + t), (-o_, o_, o_ - t, o_), (-o_, -o_ + t, -o_, o_), (o_ - t, o_, -o_, o_)):
-        b = block('plate', 0, 9, z0, z1, y0, y1, sm, 0.02); b.parent = A
-    # stiffeners inside
-    for x in (2.5, 5.5):
-        for (y0, y1, z0, z1) in ((-o_ + t, o_ - t, -o_ + t, -o_ + t + 0.25),):
-            pass
-    fill = block('fillc', 0.02, 8.98, -o_ + t, -o_ + t + 0.001, -o_ + t + 0.005, o_ - t - 0.005, cm, 0.0); fill.parent = A
-    FV = np.array([v.co[:] for v in fill.data.vertices], np.float32)
-    l1 = bpy.data.lights.new('key', 'AREA'); l1.energy = 900; l1.size = 4; l1.color = (1.0, 0.85, 0.7)
-    lo = link(bpy.data.objects.new('key', l1)); look(lo, (-5, -6, 6), (2, 0, 0))
-    l2 = bpy.data.lights.new('rim', 'AREA'); l2.energy = 700; l2.size = 3; l2.color = (1.0, 0.45, 0.15)
-    lo2 = link(bpy.data.objects.new('rim', l2)); look(lo2, (6, 5, 3), (2, 0, 0))
-    # part B: cans (placed far away)
-    BX = 100.0
-    base = block('plateB', BX - 4, BX + 4, -0.3, 0.0, -2.2, 2.2, sm, 0.03)
-    canL, VL = can_mesh('canL'); canR, VR = can_mesh('canR')
-    canL.location = (BX - 1.6, 0, 0); canR.location = (BX + 1.6, 0, 0)
-    set_mat(canL, can_mat('canmL')); set_mat(canR, can_mat('canmR'))
-    core = bpy.data.objects.new('core', bpy.data.meshes.new('core')); link(core)
-    bmc = bmesh.new(); bmesh.ops.create_cone(bmc, cap_ends=True, segments=40, radius1=0.57, radius2=0.57, depth=1.5, matrix=Matrix.Translation((0, 0, 0.77)))
-    bmc.to_mesh(core.data); bmc.free(); core.location = (BX + 1.6, 0, 0); set_mat(core, cm)
-    platL = block('platL', -1.0, 1.0, 0, 0.5, -1.0, 1.0, sm, 0.03); platR = block('platR', -1.0, 1.0, 0, 0.5, -1.0, 1.0, sm, 0.03)
-    rodm = principled_mat('rod', (0.8, 0.8, 0.82), 0.12, 1.0)
-    rodL = block('rodL', -0.25, 0.25, 0.5, 6.0, -0.25, 0.25, rodm, 0.05); rodR = block('rodR', -0.25, 0.25, 0.5, 6.0, -0.25, 0.25, rodm, 0.05)
-    rodL.parent = platL; rodR.parent = platR
-    platL.location = (BX - 1.6, 0, 1.6); platR.location = (BX + 1.6, 0, 2.6)
-    for nm, e, sz, col, lp in (('keyB', 1400, 5, (1.0, 0.88, 0.75), (BX - 5, -7, 7)), ('rimB', 900, 4, (1.0, 0.45, 0.15), (BX + 6, 4, 4)), ('fillB', 300, 8, (0.5, 0.65, 1.0), (BX + 7, -6, 3))):
-        lb = bpy.data.lights.new(nm, 'AREA'); lb.energy = e; lb.size = sz; lb.color = col
-        lob = link(bpy.data.objects.new(nm, lb)); look(lob, lp, (BX, 0, 1))
-    frame_m = principled_mat('frame', (0.6, 0.3, 0.05), 0.5)
-    block('beamTop', BX - 4, BX + 4, 5.0, 5.8, -0.8, 0.8, frame_m, 0.05)
-    for sx in (-1, 1): block('post', BX + sx * 3.8 - 0.3, BX + sx * 3.8 + 0.3, 0, 5.0, -0.5, 0.5, frame_m, 0.05)
-    c = camera(35, (0.05, 500))
-    CUT = 81
-    def upd(f):
-        if f < CUT:
-            campath(c, f, [(1, (-7.5, -4.2, 2.6), (2.0, 0, -0.4), 30), (80, (-5.6, -2.6, 1.6), (1.5, 0, -0.5), 32)], ease_all=eio)
-            k = eio((f - 16) / 52)
-            hgt_ = max(0.001, k * (2 * (o_ - t)))
-            V = FV.copy(); top = V[:, 2] > (-o_ + t + 0.0005); V[top, 2] = -o_ + t + hgt_
-            fill.data.vertices.foreach_set('co', V.ravel()); fill.data.update()
-        else:
-            g = f - CUT
-            campath(c, g, [(0, (BX - 0.4, -10.5, 3.6), (BX, 0, 1.0), 33), (82, (BX, -9.6, 3.2), (BX, 0, 0.95), 34)])
-            k = eio((g - 8) / 40)
-            hL = lerp(1.6, 0.42, k)
-            hR = 1.6 - 0.02 * min(1, max(0, (g - 30) / 8))
-            platL.location = (BX - 1.6, 0, hL + 0.0); platR.location = (BX + 1.6, 0, max(hR, lerp(2.6, 1.6, eio((g - 8) / 22))))
-            if g > 30: platR.location.z += 0.01 * math.sin(g * 3.0)
-            # crush deformation of left can
-            ratio = hL / 1.6; amt = 1 - ratio
-            V = VL.copy()
-            ang = np.arctan2(V[:, 1], V[:, 0]); z = V[:, 2]
-            fold = np.sin(z / 1.6 * math.pi * 5 + ang * 3) * 0.5 + 0.5
-            rr = 1 + amt * (0.35 * np.sin(ang * 6 + z * 7) * np.sin(z / 1.6 * math.pi) + 0.22 * fold)
-            V[:, 0] *= rr; V[:, 1] *= rr; V[:, 2] = z * ratio + np.sin(ang * 4 + z * 5) * 0.05 * amt
-            canL.data.vertices.foreach_set('co', V.ravel()); canL.data.update()
-        trk('box', f, (0, -o_, o_)); trk('canL', f, (BX - 1.6, -0.6, 1.7)); trk('canR', f, (BX + 1.6, -0.6, 1.7))
-        trk('canLb', f, (BX - 1.6, -0.6, 0)); trk('canRb', f, (BX + 1.6, -0.6, 0))
-    UPD = upd
-
-
-# ---- S12: zone V, fractured rock, rock bolts ----
-def sh_rock():
-    global UPD
-    schem_world((0.006, 0.009, 0.016))
-    # slope block: top surface z = 0.8*x + noise over x in [-20,20], y in [-14,14]; bottom z=-20
-    nx, ny = 81, 57
-    xs = np.linspace(-20, 20, nx); ys = np.linspace(-14, 14, ny)
-    rng = np.random.default_rng(5)
-    def top(x, y): return 6 + 0.75 * x + 0.9 * np.sin(x * 0.45 + y * 0.3) + 0.5 * np.sin(y * 0.7 + x * 0.2) + 0.15 * np.sin(x * 1.9 + y * 1.3)
-    X, Y = np.meshgrid(xs, ys); Z = top(X, Y)
-    V = np.stack([X, Y, Z], -1).reshape(-1, 3)
-    i = np.arange(nx - 1); I, J = np.meshgrid(i, np.arange(ny - 1)); a = (J * nx + I).ravel()
-    F = np.stack([a, a + 1, a + nx + 1, a + nx], -1)
-    rock_top = mesh_np('rocktop', V, F, None); smooth(rock_top)
-    tm = stone_mat('rtop', (0.25, 0.22, 0.19)); set_mat(rock_top, tm)
-    # front cut face (y=-14) as a separate mesh with crack shader
-    fv = []
-    for x in xs: fv += [(x, -14, float(top(x, -14))), (x, -14, -20.0)]
-    ff = [(2 * k, 2 * k + 1, 2 * k + 3, 2 * k + 2) for k in range(nx - 1)]
-    face = mesh_np('cutface', fv, ff)
-    side_v = []
-    for y in ys: side_v += [(20, y, float(top(20, y))), (20, y, -20.0)]
-    side = mesh_np('cutside', side_v, [(2 * k, 2 * k + 2, 2 * k + 3, 2 * k + 1) for k in range(ny - 1)])
-    cm_, nt = mat_new('crackface')
-    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.8); p.inputs['Base Color'].default_value = (0.05, 0.06, 0.075, 1)
-    tc = nt.new('ShaderNodeTexCoord')
-    vo = nt.new('ShaderNodeTexVoronoi', i_Scale=0.16); vo.feature = 'DISTANCE_TO_EDGE'
-    nz = nt.new('ShaderNodeTexNoise', i_Scale=0.3, i_Detail=4); nt.l.new(tc.outputs['Object'], nz.inputs['Vector'])
-    mixv = nt.new('ShaderNodeMix', data_type='VECTOR', i_0=0.25); nt.l.new(tc.outputs['Object'], mixv.inputs[4]); nt.l.new(nz.outputs['Color'], mixv.inputs[5])
-    nt.l.new(mixv.outputs[1], vo.inputs['Vector'])
-    cr = nt.new('ShaderNodeMapRange', i_1=0.035, i_2=0.0); nt.l.new(vo.outputs['Distance'], cr.inputs[0])
-    cv = nt.new('ShaderNodeValue', name='crack'); cv.outputs[0].default_value = 0.0
-    mul = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(cr, mul, 0, 0); nt.ln(cv, mul, 0, 1)
-    ccol = nt.new('ShaderNodeMix', data_type='RGBA'); ccv = nt.new('ShaderNodeValue', name='ccol'); nt.ln(ccv, ccol, 0, 0)
-    ccol.inputs[6].default_value = (1.0, 0.12, 0.05, 1); ccol.inputs[7].default_value = (0.35, 0.6, 1.0, 1)
-    em = nt.new('ShaderNodeEmission'); nt.l.new(ccol.outputs[2], em.inputs[0]); nt.ln(mul, em, 0, 1)
-    # strata lines
-    wv = nt.new('ShaderNodeTexWave', i_Scale=0.12, i_Distortion=2.0); wv.bands_direction = 'Z'; nt.l.new(tc.outputs['Object'], wv.inputs['Vector'])
-    cr2 = nt.new('ShaderNodeValToRGB'); nt.l.new(wv.outputs['Fac'], cr2.inputs[0])
-    cr2.color_ramp.elements[0].color = (0.035, 0.045, 0.06, 1); cr2.color_ramp.elements[1].color = (0.07, 0.085, 0.1, 1)
-    nt.l.new(cr2.outputs[0], p.inputs['Base Color'])
-    ad = nt.new('ShaderNodeAddShader'); nt.ln(p, ad, 0, 0); nt.ln(em, ad, 0, 1)
-    tr = nt.new('ShaderNodeBsdfTransparent'); fv_ = nt.new('ShaderNodeValue', name='xray'); fv_.outputs[0].default_value = 1.0
-    mx = nt.new('ShaderNodeMixShader'); nt.ln(fv_, mx, 0, 0); nt.ln(tr, mx, 0, 1); nt.ln(ad, mx, 0, 2)
+def cloud_mat(k=0.8):
+    m, nt = mat_new('clouds')
+    uv = nt.new('ShaderNodeUVMap')
+    t = tex(nt, f'{A}/earth/clouds4k.jpg', uv, nc=True)
+    cr = nt.new('ShaderNodeMapRange', i_1=0.25, i_2=0.9); nt.l.new(t.outputs[0], cr.inputs[0])
+    kv = nt.new('ShaderNodeValue', name='cloudk'); kv.outputs[0].default_value = k
+    mm0 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(cr, mm0); nt.ln(kv, mm0, 0, 1)
+    nn = tex(nt, f'{A}/earth/nino.png', uv, nc=True)
+    na = nt.new('ShaderNodeValue', name='cnino'); na.outputs[0].default_value = 0.0
+    nm = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.l.new(nn.outputs[0], nm.inputs[0]); nt.ln(na, nm, 0, 1)
+    ni = nt.new('ShaderNodeMath', operation='SUBTRACT', i_0=1.0, use_clamp=True); nt.ln(nm, ni, 0, 1)
+    mm = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(mm0, mm); nt.ln(ni, mm, 0, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=1.0); p.inputs['Base Color'].default_value = (1, 1, 1, 1)
+    tr = nt.new('ShaderNodeBsdfTransparent')
+    mx = nt.new('ShaderNodeMixShader'); nt.ln(mm, mx); nt.ln(tr, mx, 0, 1); nt.ln(p, mx, 0, 2)
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(mx, o)
-    cm_.blend_method = 'BLEND'
-    set_mat(face, cm_); set_mat(side, cm_)
-    # foundation + arch stub
-    cm = concrete_mat('fnd', (0.5, 0.48, 0.45), haze=(0, 0, 0), hk=0.0)
-    fnd = block('foundation', -9, -1, float(top(-5, 0)) - 3, float(top(-5, 0)) + 3, -6, 6, cm, 0.1)
-    stub = Beams(); x0 = -5; z0 = float(top(-5, 0)) + 3
-    for y in (-3.5, 3.5):
-        stub.add((x0, y, z0), (x0 - 10, y, z0 + 14), 2.2, 2.4, up=(0, 1, 0))
-    sm = steel_mat('stub', haze=(0, 0, 0), hk=0.0); stub.obj('stub', sm, 0.1)
-    # bolts: grid on the slope, driven along -normal (into rock)
-    bolt_m = emis('bolt', ORANGE, 7.0)
-    bolts = []
-    k = 0
-    for gx in np.linspace(-15, 17, 7):
-        for gy in np.linspace(-11, 11, 5):
-            if -10 < gx < 0 and abs(gy) < 7: continue
-            z = float(top(gx, gy))
-            dzdx = 0.75
-            n = Vector((-dzdx, 0, 1)).normalized()
-            L = 12.0
-            bv = Beams(); bv.add((0, 0, 0), tuple(-n * L), 0.28, 0.28, up=(0, 1, 0), tag=0)
-            bv.add((0, 0, 0), tuple(n * 0.25), 1.0, 1.0, up=(0, 1, 0), tag=0)
-            bo = bv.obj(f'bolt{k}', bolt_m); bo['p'] = (gx, gy, z); bo['n'] = tuple(n)
-            bolts.append(bo); k += 1
-    r = random.Random(2); order = list(range(len(bolts))); r.shuffle(order)
-    l1 = bpy.data.lights.new('key', 'AREA'); l1.energy = 25000; l1.size = 20; l1.color = (0.9, 0.85, 0.8)
-    lo = link(bpy.data.objects.new('key', l1)); look(lo, (-25, -30, 40), (0, 0, 0))
-    grp = [rock_top, face, side, fnd]
-    c = camera(30, (0.1, 1000))
+    m.blend_method = 'HASHED'
+    return m
+
+
+def atmo_mat(sun_dir, col=(0.45, 0.75, 1.0), kk=2.4, pwr=4.0):
+    m, nt = mat_new('atmo')
+    lw = nt.new('ShaderNodeLayerWeight', i_Blend=0.5)
+    pw = nt.new('ShaderNodeMath', operation='POWER', i_1=pwr); nt.l.new(lw.outputs['Facing'], pw.inputs[0])
+    geo = nt.new('ShaderNodeNewGeometry')
+    dt = nt.new('ShaderNodeVectorMath', operation='DOT_PRODUCT'); nt.l.new(geo.outputs['Normal'], dt.inputs[0])
+    dt.inputs[1].default_value = tuple(sun_dir)
+    lit = nt.new('ShaderNodeMapRange', i_1=-0.5, i_2=0.5, i_3=0.35, i_4=1.0); nt.l.new(dt.outputs['Value'], lit.inputs[0])
+    mm = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(pw, mm); nt.ln(lit, mm, 0, 1)
+    em = nt.new('ShaderNodeEmission', i_Color=(*col, 1))
+    mm2 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=kk, name='atk'); nt.ln(mm, mm2); nt.ln(mm2, em, 0, 'Strength')
+    tr = nt.new('ShaderNodeBsdfTransparent')
+    ad = nt.new('ShaderNodeAddShader'); nt.ln(tr, ad, 0, 0); nt.ln(em, ad, 0, 1)
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(ad, o)
+    m.blend_method = 'BLEND'
+    return m
+
+
+def india_mat():
+    m, nt = mat_new('india')
+    uv = nt.new('ShaderNodeUVMap')
+    it = tex(nt, f'{A}/earth/india_rgba.png', uv)
+    hs = nt.new('ShaderNodeHueSaturation', i_Saturation=1.2, i_Value=1.12); nt.l.new(it.outputs[0], hs.inputs['Color'])
+    mk = tex(nt, f'{A}/earth/india_mask.png', uv, nc=True)
+    # warm tint over india (warm nights)
+    wv = nt.new('ShaderNodeValue', name='indwarm'); wv.outputs[0].default_value = 0.0
+    wm = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.l.new(mk.outputs[0], wm.inputs[0]); nt.ln(wv, wm, 0, 1)
+    tint = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='OVERLAY'); nt.ln(wm, tint); nt.l.new(hs.outputs[0], tint.inputs[6])
+    tint.inputs[7].default_value = (1.0, 0.45, 0.12, 1)
+    # cool tint (cold wave)
+    cv = nt.new('ShaderNodeValue', name='indcold'); cv.outputs[0].default_value = 0.0
+    cm = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.l.new(mk.outputs[0], cm.inputs[0]); nt.ln(cv, cm, 0, 1)
+    tint2 = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='SCREEN'); nt.ln(cm, tint2); nt.l.new(tint.outputs[2], tint2.inputs[6])
+    tint2.inputs[7].default_value = (0.45, 0.75, 1.0, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.85); nt.l.new(tint2.outputs[2], p.inputs['Base Color'])
+    hh = tex(nt, f'{A}/earth/india_h.png', uv, nc=True)
+    bp = nt.new('ShaderNodeBump', i_Strength=0.55, i_Distance=0.0025); nt.ln(hh, bp, 0, 'Height'); nt.ln(bp, p, 0, 'Normal')
+    e1 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=0.6); nt.ln(wm, e1)
+    nt.ln(e1, p, 0, 'Emission Strength'); p.inputs['Emission Color'].default_value = (1.0, 0.42, 0.12, 1)
+    # snow on himalaya (elevation from h png), threshold animated
+    sv = nt.new('ShaderNodeValue', name='isnow'); sv.outputs[0].default_value = 0.62
+    sm = nt.new('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); nt.ln(hh, sm); nt.ln(sv, sm, 0, 1)
+    sv2 = nt.new('ShaderNodeMath', operation='ADD', i_1=0.06); nt.ln(sv, sv2); nt.ln(sv2, sm, 0, 2)
+    smx = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(sm, smx); nt.ln(tint2, smx, 2, 6); smx.inputs[7].default_value = (0.95, 0.97, 1.0, 1)
+    nt.l.new(smx.outputs[2], p.inputs['Base Color'])
+    tr = nt.new('ShaderNodeBsdfTransparent')
+    mx = nt.new('ShaderNodeMixShader'); nt.l.new(it.outputs['Alpha'], mx.inputs[0]); nt.ln(tr, mx, 0, 1); nt.ln(p, mx, 0, 2)
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(mx, o)
+    m.blend_method = 'HASHED'
+    return m
+
+
+def curve_obj(name, pts, bevel, mat, cyclic=False, kind='POLY', sides=8):
+    """tube mesh along pts with UV u = arc-length param 0..1 (for flow dashes)"""
+    P = [Vector(p) for p in pts]
+    if cyclic: P = P + [P[0]]
+    n = len(P)
+    L = [0.0]
+    for k in range(1, n): L.append(L[-1] + (P[k] - P[k - 1]).length)
+    tot = L[-1] or 1.0
+    T = []
+    for k in range(n):
+        a = P[max(k - 1, 0)]; b = P[min(k + 1, n - 1)]; T.append((b - a).normalized())
+    ref = Vector((0, 0, 1)) if abs(T[0].z) < 0.9 else Vector((1, 0, 0))
+    N = T[0].cross(ref).normalized()
+    verts = []; uvs = []
+    for k in range(n):
+        if k > 0:
+            N = (N - T[k] * N.dot(T[k])).normalized()
+        B = T[k].cross(N)
+        for s_ in range(sides):
+            a = math.tau * s_ / sides
+            verts.append(P[k] + (N * math.cos(a) + B * math.sin(a)) * bevel)
+    faces = []
+    for k in range(n - 1):
+        for s_ in range(sides):
+            a = k * sides + s_; b = k * sides + (s_ + 1) % sides
+            faces.append((a, b, b + sides, a + sides))
+    me = bpy.data.meshes.new(name); me.from_pydata([tuple(v) for v in verts], [], faces)
+    uv = me.uv_layers.new(name='UVMap')
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            vi = me.loops[li].vertex_index
+            uv.data[li].uv = (L[vi // sides] / tot, (vi % sides) / sides)
+    for poly in me.polygons: poly.use_smooth = True
+    ob = link(bpy.data.objects.new(name, me)); ob.data.materials.append(mat)
+    return ob
+
+
+def glow_mat(name, col, strength, alpha_name=None):
+    m, nt = mat_new(name)
+    e = nt.new('ShaderNodeEmission', i_Color=(*col, 1), i_Strength=strength)
+    o = nt.new('ShaderNodeOutputMaterial')
+    if alpha_name:
+        av = nt.new('ShaderNodeValue', name=alpha_name); av.outputs[0].default_value = 0.0
+        tr = nt.new('ShaderNodeBsdfTransparent')
+        mx = nt.new('ShaderNodeMixShader'); nt.ln(av, mx); nt.ln(tr, mx, 0, 1); nt.ln(e, mx, 0, 2); nt.ln(mx, o)
+        m.blend_method = 'BLEND'
+    else:
+        nt.ln(e, o)
+    return m
+
+
+def flow_mat(name, col, strength, speed_name, alpha_name):
+    """emissive tube with moving dashes along curve length (uses Generated x of curve = param)"""
+    m, nt = mat_new(name)
+    tc = nt.new('ShaderNodeTexCoord')
+    sep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tc.outputs['UV'], sep.inputs[0])
+    sep2 = sep
+    ph = nt.new('ShaderNodeValue', name=speed_name); ph.outputs[0].default_value = 0.0
+    sub = nt.new('ShaderNodeMath', operation='SUBTRACT'); nt.l.new(sep2.outputs[0], sub.inputs[0]); nt.ln(ph, sub, 0, 1)
+    mul = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=3.0); nt.ln(sub, mul)
+    fr = nt.new('ShaderNodeMath', operation='FRACT'); nt.ln(mul, fr)
+    pw = nt.new('ShaderNodeMath', operation='POWER', i_1=3.0); nt.ln(fr, pw)
+    av = nt.new('ShaderNodeValue', name=alpha_name); av.outputs[0].default_value = 0.0
+    a2 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(pw, a2); nt.ln(av, a2, 0, 1)
+    e = nt.new('ShaderNodeEmission', i_Color=(*col, 1), i_Strength=strength)
+    tr = nt.new('ShaderNodeBsdfTransparent')
+    mx = nt.new('ShaderNodeMixShader'); nt.ln(a2, mx); nt.ln(tr, mx, 0, 1); nt.ln(e, mx, 0, 2)
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(mx, o)
+    m.blend_method = 'BLEND'
+    return m
+
+
+def build_globe(sun_ll=(18, 25), cloudk=0.55, india=False, seg=None):
+    seg = seg or (384 if not LOW else 160)
+    ea = sphere('earth', 1.0, seg, seg // 2); ea.data.materials.append(earth_mat())
+    cl = sphere('clouds', 1.006, 192, 96); cl.data.materials.append(cloud_mat(cloudk)); cl.visible_shadow = False
+    sun_dir = dirll(*sun_ll).normalized()
+    at = sphere('atmo', 1.025, 192, 96); at.data.materials.append(atmo_mat(sun_dir)); at.visible_shadow = False
+    sl = bpy.data.lights.new('Sun', 'SUN'); sl.energy = 4.2; sl.angle = math.radians(1.0); sl.color = (1.0, 0.97, 0.92)
+    so = link(bpy.data.objects.new('Sun', sl)); so.rotation_euler = (-sun_dir).to_track_quat('-Z', 'Y').to_euler()
+    soft_world((0.6, 0.72, 0.9), 0.55)
+    R = dict(earth=ea, clouds=cl, atmo=at, sun=so)
+    if india:
+        ip = patch('india', 1.0015, 4.0, 40.0, 64.0, 100.0, 700 if not LOW else 300)
+        ip.data.materials.append(india_mat()); R['india'] = ip
+    return R
+
+
+def sun_to(R, ll):
+    d = dirll(*ll).normalized(); R['sun'].rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
+
+
+def orbit(c, lat, lon, dist, tgt_ll=None, tgt_r=0.0, up=(0, 0, 1), roll=0.0, tgt_off=(0, 0, 0)):
+    loc = dirll(lat, lon, dist)
+    tgt = dirll(*tgt_ll, tgt_r) if tgt_ll else Vector((0, 0, 0))
+    tgt = tgt + Vector(tgt_off)
+    look(c, loc, tgt, roll)
+    return loc
+
+
+def india_outline(r=1.0035, bev=0.0016, col=(1.0, 0.55, 0.15), st=6.0, name='indout', alpha='indoutA', shift=(0, 0)):
+    d = json.load(open(f'{A}/geo/india.json'))
+    pts = [tuple(dirll(la + shift[0], lo + shift[1], r)) for lo, la in d['india'][::2]]
+    return curve_obj(name, pts, bev, glow_mat(name + 'm', col, st, alpha), cyclic=True)
+
+# ======================================================================= globe shots
+NINO_BOX = (5, -5, -170, -120)
+
+
+def box_pts(n0, n1, l0, l1, r=1.004, k=24):
+    pts = []
+    for i in range(k + 1): pts.append(tuple(dirll(n0, lerp(l0, l1, i / k), r)))
+    for i in range(1, 5): pts.append(tuple(dirll(lerp(n0, n1, i / 4), l1, r)))
+    for i in range(k + 1): pts.append(tuple(dirll(n1, lerp(l1, l0, i / k), r)))
+    for i in range(1, 4): pts.append(tuple(dirll(lerp(n1, n0, i / 4), l0, r)))
+    return pts
+
+
+def sh_s01():
+    global UPD
+    R = build_globe((30, 60), 0.5)
+    c = camera(35, (0.01, 100)); backdrop(c)
     def upd(f):
-        campath(c, f, [(1, (-30, -62, 34), (1, 0, 2), 30), (90, (-20, -66, 30), (1, 0, 2), 30), (189, (-6, -60, 26), (2, 0, 2), 31)], ease_all=None)
-        q = (1 - eio((f - 80) / 15)) * eio(f / 6)
-        if q > 0.01: c.location += shake(f, 0.9 * q, 5, 2.2)
-        nt.n['crack'].outputs[0].default_value = (2.5 + 2.0 * math.sin(f * 0.6)) * eio((f - 8) / 20)
-        nt.n['ccol'].outputs[0].default_value = eio((f - 150) / 30)
-        nt.n['xray'].outputs[0].default_value = 1.0 - 0.55 * eio((f - 84) / 14)
-        for j, idx in enumerate(order):
-            b = bolts[idx]; t0 = 92 + j * 2.6
-            kk = eio((f - t0) / 9)
-            p = Vector(b['p']); n = Vector(b['n'])
-            b.location = p + n * (12.5 * (1 - kk))
-            b.hide_render = f < t0
-        trk('slope', f, (8, -14, float(top(8, -14)))); trk('fnd', f, (-5, -6, float(top(-5, 0)) + 3)); trk('face', f, (0, -14, -6))
+        t = eio((f - 1) / (NF - 1))
+        lat = lerp(24, 44, t) + 26 * math.sin(math.pi * t)
+        lon = lerp(80, 262, t)
+        dist = lerp(3.9, 4.05, t)
+        orbit(c, lat, lon, dist, tgt_off=(0, 0, 0))
+        sun_to(R, (lat + 12, lon - 30))
+        setv('snowthr', lerp(0.18, 0.92, ease((f - 8) / 62)))
+        trk('india', f, dirll(23, 80)); trk('usa', f, dirll(40, -98)); trk('canada', f, dirll(57, -105))
     UPD = upd
 
 
-BUILD.update({'S05': sh_schem_arch, 'S06': sh_stone, 'S07': sh_box, 'S12': sh_rock})
+def sh_s03():
+    global UPD
+    R = build_globe((20, 100), 0.45)
+    c = camera(35, (0.01, 100)); backdrop(c)
+    def upd(f):
+        t = eio((f - 1) / (NF - 1))
+        lat = lerp(28, 4, t); lon = lerp(82, 215, t); dist = lerp(3.6, 4.3, math.sin(math.pi * t) * 0.6 + t * 0.4)
+        orbit(c, lat, lon, dist)
+        sun_to(R, (lat + 15, lon - 25)); setv('snowthr', 0.92)
+    UPD = upd
+
+
+def sh_s04():
+    global UPD
+    R = build_globe((15, -170), 0.4)
+    c = camera(35, (0.01, 100)); backdrop(c)
+    def upd(f):
+        t = eio((f - 1) / (NF - 1))
+        orbit(c, lerp(6, 1, t), lerp(-150, -132, t), lerp(4.1, 2.95, t), tgt_off=(0, 0, lerp(0.05, 0.0, t)))
+        sun_to(R, (18, lerp(-170, -160, t)))
+        setv('snowthr', 0.92)
+        setv('cnino', 1.6 * eio((f - 12) / 100)); setv('nino', 1.0 * eio((f - 12) / 100) + 0.08 * math.sin(f * 0.15) * clamp((f - 110) / 20))
+        trk('nino', f, dirll(-1, -125)); trk('peru', f, dirll(-8, -79)); trk('asia', f, dirll(5, 125))
+    UPD = upd
+
+
+def sh_s07():
+    global UPD
+    R = build_globe((10, -160), 0.3)
+    c = camera(35, (0.01, 100)); backdrop(c)
+    bm = glow_mat('boxm', (1.0, 0.85, 0.3), 7.0, 'boxA')
+    curve_obj('box', box_pts(*NINO_BOX), 0.0028, bm, cyclic=True)
+    io = india_outline(1.005, 0.0024, (0.35, 0.8, 1.0), 7.0, 'indshift', 'indsA', shift=(0, -225))
+    def upd(f):
+        t = eio((f - 1) / (NF - 1))
+        orbit(c, lerp(14, 12, t), lerp(-150, -145, t), lerp(3.5, 3.25, t))
+        sun_to(R, (15, -165)); setv('snowthr', 0.92); setv('nino', 1.0); setv('cnino', 1.6)
+        setv('boxA', ease((f - 2) / 14))
+        setv('indsA', ease((f - 30) / 14))
+        trk('box_tl', f, dirll(5, -170)); trk('box_br', f, dirll(-5, -120)); trk('box_c', f, dirll(5, -145))
+        trk('ind', f, dirll(22, -145))
+    UPD = upd
+
+
+def sh_s09():
+    global UPD
+    R = build_globe((20, -150), 0.4)
+    c = camera(35, (0.01, 100)); backdrop(c)
+    rc = bpy.data.materials['earth'].node_tree.nodes['ripc']
+    v = dirll(0, -128); rc.inputs[0].default_value, rc.inputs[1].default_value, rc.inputs[2].default_value = v.x, v.y, v.z
+    def upd(f):
+        t = eio((f - 1) / (NF - 1))
+        orbit(c, lerp(4, 22, t), lerp(-140, -112, t), lerp(3.1, 4.3, t))
+        sun_to(R, (25, lerp(-150, -125, t))); setv('snowthr', 0.92); setv('nino', 1.0); setv('cnino', 1.6); setv('gwk', ease((f - 10) / 50))
+        setv('ripT', lerp(0.05, 2.9, (f - 1) / (NF - 1))); setv('ripA', clamp(f / 6))
+        trk('nino', f, dirll(-1, -125))
+    UPD = upd
+
+
+COLD = [  # lat/lon control points: siberia/central asia -> over himalaya -> north india plains
+    [(58, 62), (50, 66), (40, 68), (33, 71), (28, 73)],
+    [(60, 70), (52, 72), (43, 74), (35, 75), (30, 76)],
+    [(61, 78), (53, 78), (44, 78), (36, 77.5), (30.5, 78)],
+    [(60, 86), (52, 84), (44, 82), (36, 80), (29, 80)],
+    [(58, 94), (51, 90), (43, 86), (35, 83), (28, 82.5)],
+    [(56, 100), (49, 96), (41, 91), (33, 87), (27, 85)],
+    [(55, 58), (47, 62), (38, 66), (31, 69), (26, 71)],
+    [(62, 66), (54, 69), (46, 72), (38, 73), (32, 74)],
+    [(62, 90), (54, 88), (46, 85), (38, 83), (31.5, 82)],
+]
+
+
+def cold_lines():
+    objs = []
+    for i, cp in enumerate(COLD):
+        # catmull-rom densify
+        P = [dirll(a, b, 1.0) for a, b in cp]
+        pts = []
+        for k in range(len(P) - 1):
+            p0 = P[max(k - 1, 0)]; p1 = P[k]; p2 = P[k + 1]; p3 = P[min(k + 2, len(P) - 1)]
+            for s in range(12):
+                u = s / 12
+                q = 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u ** 3)
+                pts.append(q)
+        pts.append(P[-1])
+        n = len(pts)
+        out = []
+        for k, q in enumerate(pts):
+            h = 1.005 + 0.005 * math.sin(math.pi * k / (n - 1))
+            out.append(tuple(q.normalized() * h))
+        m = flow_mat(f'cold{i}', (0.12, 0.5, 1.0), 2.6, f'cph{i}', f'cal{i}')
+        objs.append(curve_obj(f'cold{i}', out, 0.0058, m))
+    return objs
+
+
+CITIES = {'DELHI': (28.61, 77.21), 'CHANDIGARH': (30.73, 76.78), 'JAIPUR': (26.91, 75.79), 'LUCKNOW': (26.85, 80.95),
+          'PATNA': (25.59, 85.14), 'KOLKATA': (22.57, 88.36), 'BHOPAL': (23.26, 77.41), 'AHMEDABAD': (23.02, 72.57),
+          'MUMBAI': (19.08, 72.88), 'HYDERABAD': (17.39, 78.49), 'BENGALURU': (12.97, 77.59), 'CHENNAI': (13.08, 80.27),
+          'SRINAGAR': (34.08, 74.80), 'GUWAHATI': (26.14, 91.74), 'NAGPUR': (21.15, 79.09)}
+
+
+def sh_india(kind):
+    global UPD
+    R = build_globe((40, 70), 0.25, india=True)
+    c = camera(35, (0.005, 100)); backdrop(c)
+    io = india_outline(1.0032, 0.0011, (1.0, 0.62, 0.2), 6.0)
+    setv('indoutA', 1.0)
+    lines = cold_lines() if kind in ('S10', 'S11') else []
+    bpy.data.materials['atmo'].node_tree.nodes['atk'].inputs[1].default_value = 0.8
+    cits = []
+    if kind == 'S12':
+        cm = glow_mat('citym', (1.0, 0.55, 0.18), 12.0, 'cityA')
+        for nm, (la, lo) in CITIES.items():
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=0.0042, location=dirll(la, lo, 1.003), segments=16, ring_count=8)
+            o = bpy.context.object; o.name = 'c_' + nm; o.data.materials.append(cm); cits.append(o)
+    def upd(f):
+        T = (f - 1) / (NF - 1); t = eio(T)
+        if kind == 'S10':
+            orbit(c, lerp(21, 23, t), lerp(77, 79, t), lerp(1.85, 1.68, t), tgt_ll=(lerp(37, 34, t), 79), tgt_r=0.97)
+            sun_to(R, (45, 60)); setv('snowthr', 0.92); setv('isnow', 0.6)
+            for i in range(len(COLD)):
+                setv(f'cph{i}', f * 0.022 + i * 0.13); setv(f'cal{i}', ease((f - 4 - i * 3) / 20))
+            setv('indcold', 0.22 * ease((f - 50) / 40))
+        elif kind == 'S11':
+            orbit(c, lerp(23, 21, t), lerp(79, 80, t), lerp(1.68, 1.62, t), tgt_ll=(lerp(34, 30, t), lerp(79, 80, t)), tgt_r=0.97)
+            sun_to(R, (45, 60)); setv('snowthr', 0.92); setv('isnow', lerp(0.6, 0.72, t))
+            fade = 1 - 0.85 * ease((f - 25) / 55)
+            for i in range(len(COLD)):
+                setv(f'cph{i}', (f + 125) * 0.022 * lerp(1, 0.35, ease((f - 25) / 55)) + i * 0.13)
+                setv(f'cal{i}', fade if i % 3 else fade * 0.6)
+            setv('indcold', 0.22 * (1 - ease((f - 25) / 40)))
+            setv('indwarm', 0.55 * ease((f - 60) / 50))
+        else:  # S12 india warm cities then pull back to globe (loop)
+            pb = eio((f - 140) / (NF - 140))
+            la = lerp(lerp(25, 23, t), 26, pb); lo = 80; dist = lerp(lerp(1.62, 1.5, min(1, T * 1.4)), 3.9, pb)
+            orbit(c, la, lo, dist, tgt_ll=(22.5, 80) if pb < 1 else None, tgt_r=lerp(0.6, 0.0, pb))
+            sun_to(R, (lerp(40, 54, pb), lerp(70, 50, pb))); setv('snowthr', lerp(0.92, 0.18, ease((f - 150) / 40))); setv('isnow', 0.72)
+            setv('indwarm', 0.55 + 0.1 * math.sin(f * 0.2)); setv('cityA', ease((f - 4) / 18) * (0.85 + 0.15 * math.sin(f * 0.35)))
+            setv('indoutA', 1 - 0.7 * pb)
+            for nm, (la_, lo_) in CITIES.items(): trk(nm, f, dirll(la_, lo_, 1.003))
+        trk('delhi', f, dirll(28.61, 77.21)); trk('hima', f, dirll(32.5, 78)); trk('siberia', f, dirll(56, 80))
+        trk('india_c', f, dirll(22, 79))
+    UPD = upd
+
+# ======================================================================= S02 himalaya snow -> dry
+def grid_mesh(name, Z, sx, sy, uv_rect=(0, 0, 1, 1)):
+    ny, nx = Z.shape
+    xs = np.linspace(-sx / 2, sx / 2, nx, dtype=np.float32); ys = np.linspace(sy / 2, -sy / 2, ny, dtype=np.float32)
+    X, Y = np.meshgrid(xs, ys)
+    co = np.stack([X, Y, Z.astype(np.float32)], -1).reshape(-1, 3)
+    idx = np.arange(nx * ny, dtype=np.int32).reshape(ny, nx)
+    q = np.stack([idx[:-1, :-1], idx[1:, :-1], idx[1:, 1:], idx[:-1, 1:]], -1).reshape(-1, 4)
+    me = bpy.data.meshes.new(name)
+    me.vertices.add(len(co)); me.vertices.foreach_set('co', co.ravel())
+    nf = len(q)
+    me.loops.add(nf * 4); me.loops.foreach_set('vertex_index', q.ravel())
+    me.polygons.add(nf)
+    me.polygons.foreach_set('loop_start', np.arange(0, nf * 4, 4, dtype=np.int32))
+    me.polygons.foreach_set('loop_total', np.full(nf, 4, dtype=np.int32))
+    u0, v0, u1, v1 = uv_rect
+    U = (u0 + (X + sx / 2) / sx * (u1 - u0)).ravel(); Vv = (v0 + (Y + sy / 2) / sy * (v1 - v0)).ravel()
+    uv = np.stack([U, Vv], -1).astype(np.float32)
+    me.uv_layers.new(name='UVMap')
+    me.uv_layers[0].data.foreach_set('uv', uv[q.ravel()].ravel())
+    me.update(calc_edges=True)
+    me.polygons.foreach_set('use_smooth', np.ones(nf, dtype=bool))
+    me.update()
+    return link(bpy.data.objects.new(name, me))
+
+
+HM = {}
+EZ = 1.25
+
+
+def hima_terrain():
+    meta = open(f'{A}/terrain/hima_meta.txt').read().split(); mpp = float(meta[0])
+    full = np.load(f'{A}/terrain/hima_dem.npy')
+    g = np.load(f'{A}/terrain/hima_g{512 if LOW else 1024}.npy')
+    sp = mpp * full.shape[1] / g.shape[1] / 1000.0
+    ny, nx = g.shape; sx, sy = (nx - 1) * sp, (ny - 1) * sp
+    ob = grid_mesh('hima', g / 1000.0 * EZ, sx, sy)
+    HM.update(g=g, sp=sp, sx=sx, sy=sy)
+    return ob
+
+
+def hima_h(x, y):
+    g = HM['g']; ny, nx = g.shape
+    i = (x + HM['sx'] / 2) / HM['sp']; j = (HM['sy'] / 2 - y) / HM['sp']
+    i = min(max(i, 0), nx - 1.001); j = min(max(j, 0), ny - 1.001); i0, j0 = int(i), int(j); fi, fj = i - i0, j - j0
+    h = g[j0, i0] * (1 - fi) * (1 - fj) + g[j0, i0 + 1] * fi * (1 - fj) + g[j0 + 1, i0] * (1 - fi) * fj + g[j0 + 1, i0 + 1] * fi * fj
+    return h / 1000 * EZ
+
+
+def hima_mat():
+    m, nt = mat_new('hima')
+    uv = nt.new('ShaderNodeUVMap')
+    it = tex(nt, f'{A}/terrain/hima_img.jpg', uv); it.extension = 'EXTEND'
+    hs = nt.new('ShaderNodeHueSaturation', i_Saturation=1.15, i_Value=1.18); nt.l.new(it.outputs[0], hs.inputs['Color'])
+    gm = nt.new('ShaderNodeGamma', i_Gamma=0.9); nt.ln(hs, gm)
+    col = gm.outputs[0]
+    hi = tex(nt, f'{A}/terrain/hima_h16.png', uv, nc=True); hi.extension = 'EXTEND'
+    bp = nt.new('ShaderNodeBump', i_Strength=0.35, i_Distance=0.02); nt.ln(hi, bp, 0, 'Height')
+    nn = nt.new('ShaderNodeTexNoise', i_Scale=90.0, i_Detail=8.0); nt.ln(uv, nn)
+    bp2 = nt.new('ShaderNodeBump', i_Strength=0.15, i_Distance=0.01); nt.ln(nn, bp2, 0, 'Height'); nt.ln(bp2, bp, 0, 'Normal')
+    # snow: altitude threshold (km, exaggerated) + noise + slope
+    geo = nt.new('ShaderNodeNewGeometry'); sep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(geo.outputs['Position'], sep.inputs[0])
+    sn = nt.new('ShaderNodeTexNoise', i_Scale=14.0, i_Detail=10.0, i_Roughness=0.65); nt.ln(uv, sn)
+    snm = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.9, i_2=-0.45); nt.ln(sn, snm)
+    zz = nt.new('ShaderNodeMath', operation='ADD'); nt.l.new(sep.outputs[2], zz.inputs[0]); nt.ln(snm, zz, 0, 1)
+    sl = nt.new('ShaderNodeValue', name='snowline'); sl.outputs[0].default_value = 3.3 * EZ
+    d = nt.new('ShaderNodeMath', operation='SUBTRACT'); nt.ln(zz, d); nt.ln(sl, d, 0, 1)
+    sm = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=0.35, interpolation_type='SMOOTHSTEP'); nt.ln(d, sm)
+    snz = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(geo.outputs['Normal'], snz.inputs[0])
+    flat = nt.new('ShaderNodeMapRange', i_1=0.45, i_2=0.75); nt.l.new(snz.outputs[2], flat.inputs[0])
+    sk = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(sm, sk); nt.ln(flat, sk, 0, 1)
+    sa = nt.new('ShaderNodeValue', name='snowamt'); sa.outputs[0].default_value = 1.0
+    sk2 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(sk, sk2); nt.ln(sa, sk2, 0, 1)
+    smx = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(sk2, smx); nt.l.new(col, smx.inputs[6]); smx.inputs[7].default_value = (0.93, 0.96, 1.0, 1)
+    # dry tint (brown, sunburnt) when dry
+    dv = nt.new('ShaderNodeValue', name='dry'); dv.outputs[0].default_value = 0.0
+    dmx = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); nt.ln(dv, dmx); nt.l.new(smx.outputs[2], dmx.inputs[6])
+    dmx.inputs[7].default_value = (1.05, 0.82, 0.58, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled'); nt.l.new(dmx.outputs[2], p.inputs['Base Color'])
+    rr = nt.new('ShaderNodeMapRange', i_3=0.9, i_4=0.45); nt.ln(sk2, rr); nt.ln(rr, p, 0, 'Roughness')
+    nt.ln(bp, p, 0, 'Normal')
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
+    return m
+
+
+def sh_s02():
+    global UPD
+    ob = hima_terrain(); ob.data.materials.append(hima_mat())
+    # aerial haze
+    add_haze(bpy.data.materials['hima'], (0.72, 0.83, 0.97), 0.008, 1.1)
+    S.view_settings.exposure = -1.6
+    sun(24, 125, 5.0, (1.0, 0.94, 0.86), 1.2)
+    w = bpy.data.worlds.new('W'); S.world = w; w.use_nodes = True
+    nt = NT(w); bg = nt.n['Background']
+    sk = nt.new('ShaderNodeTexSky'); sk.sky_type = 'NISHITA'; sk.sun_elevation = math.radians(24); sk.sun_rotation = math.radians(125)
+    sk.air_density = 1.2; sk.dust_density = 0.6; sk.altitude = 3000
+    nt.l.new(sk.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = 0.16
+    c = camera(26, (0.05, 400))
+    # pick the highest region as the focal ridge
+    g = HM['g']; j, i = np.unravel_index(np.argmax(g), g.shape)
+    px = -HM['sx'] / 2 + i * HM['sp']; py = HM['sy'] / 2 - j * HM['sp']
+    pz = hima_h(px, py)
+    HM['peak'] = (px, py, pz)
+    def upd(f):
+        t = eio((f - 1) / (NF - 1))
+        a = math.radians(lerp(205, 228, t))
+        R_ = lerp(26, 21, t)
+        loc = Vector((px + R_ * math.cos(a), py + R_ * math.sin(a), 0))
+        loc.z = max(hima_h(loc.x, loc.y) + 2.0, pz + lerp(4.0, 2.6, t))
+        tgt = Vector((px + 2.0, py + 1.0, pz * 0.78))
+        look(c, loc, tgt)
+        u = ease((f - 30) / 60)
+        setv('snowline', lerp(3.75, 5.7, u) * EZ)
+        setv('dry', 0.85 * u)
+        trk('peak', f, (px, py, pz))
+    UPD = upd
+
+# ======================================================================= S05/S06 pacific cross-section
+XW = 4.5; YD = 1.6; ZD = 4.0
+
+
+def box(name, x0, x1, y0, y1, z0, z1, mat):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
+    ob = bpy.context.object; ob.name = name; ob.scale = (x1 - x0, y1 - y0, z1 - z0)
+    bpy.ops.object.transform_apply(scale=True)
+    ob.data.materials.append(mat)
+    return ob
+
+
+def ocean_mat():
+    m, nt = mat_new('ocean')
+    tc = nt.new('ShaderNodeTexCoord'); sep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tc.outputs['Object'], sep.inputs[0])
+    thw = nt.new('ShaderNodeValue', name='thW'); thw.outputs[0].default_value = -2.6
+    the = nt.new('ShaderNodeValue', name='thE'); the.outputs[0].default_value = -0.35
+    u = nt.new('ShaderNodeMapRange', i_1=-XW, i_2=XW); nt.l.new(sep.outputs[0], u.inputs[0])
+    mx = nt.new('ShaderNodeMix', data_type='FLOAT'); nt.ln(u, mx); nt.ln(thw, mx, 0, 2); nt.ln(the, mx, 0, 3)
+    # wobble
+    nz = nt.new('ShaderNodeTexNoise', i_Scale=1.6, i_Detail=3.0); nt.l.new(tc.outputs['Object'], nz.inputs['Vector'])
+    nzm = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.16, i_2=-0.08); nt.ln(nz, nzm)
+    th = nt.new('ShaderNodeMath', operation='ADD'); nt.ln(mx, th); nt.ln(nzm, th, 0, 1)
+    d = nt.new('ShaderNodeMath', operation='SUBTRACT'); nt.l.new(sep.outputs[2], d.inputs[0]); nt.ln(th, d, 0, 1)
+    wk = nt.new('ShaderNodeMapRange', i_1=-0.12, i_2=0.12, interpolation_type='SMOOTHSTEP'); nt.ln(d, wk)
+    # deep gradient
+    dg = nt.new('ShaderNodeMapRange', i_1=-ZD, i_2=0.0); nt.l.new(sep.outputs[2], dg.inputs[0])
+    deep = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(dg, deep)
+    deep.inputs[6].default_value = (0.01, 0.08, 0.4, 1); deep.inputs[7].default_value = (0.04, 0.32, 0.9, 1)
+    gw = nt.new('ShaderNodeValue', name='gwx'); gw.outputs[0].default_value = 0.0
+    warm = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(gw, warm)
+    warm.inputs[6].default_value = (1.0, 0.36, 0.06, 1); warm.inputs[7].default_value = (0.95, 0.1, 0.03, 1)
+    # bubbles/sparkle in warm layer
+    vo = nt.new('ShaderNodeTexVoronoi', i_Scale=26.0); nt.l.new(tc.outputs['Object'], vo.inputs['Vector'])
+    sp = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=0.06, i_3=0.35, i_4=0.0); nt.l.new(vo.outputs['Distance'], sp.inputs[0])
+    col = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(wk, col); nt.ln(deep, col, 2, 6); nt.ln(warm, col, 2, 7)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.18); nt.ln(col, p, 2, 'Base Color')
+    p.inputs['Coat Weight'].default_value = 0.6
+    nt.ln(col, p, 2, 'Emission Color')
+    es = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.12, i_2=0.06); nt.ln(wk, es)
+    es2 = nt.new('ShaderNodeMath', operation='ADD'); nt.ln(es, es2); nt.ln(sp, es2, 0, 1)
+    nt.ln(es2, p, 0, 'Emission Strength')
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
+    return m
+
+
+def surf_mat():
+    m, nt = mat_new('surf')
+    tc = nt.new('ShaderNodeTexCoord'); sep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tc.outputs['Object'], sep.inputs[0])
+    wv = nt.new('ShaderNodeValue', name='warmE'); wv.outputs[0].default_value = -2.5
+    d = nt.new('ShaderNodeMath', operation='SUBTRACT'); nt.ln(wv, d); nt.l.new(sep.outputs[0], d.inputs[1])
+    wk = nt.new('ShaderNodeMapRange', i_1=-1.2, i_2=1.2, interpolation_type='SMOOTHSTEP'); nt.ln(d, wk)
+    gw = nt.new('ShaderNodeValue', name='gws'); gw.outputs[0].default_value = 0.0
+    wk2 = nt.new('ShaderNodeMath', operation='MAXIMUM'); nt.ln(wk, wk2); nt.ln(gw, wk2, 0, 1)
+    col = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(wk2, col)
+    col.inputs[6].default_value = (0.05, 0.4, 0.9, 1); col.inputs[7].default_value = (1.0, 0.3, 0.05, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.08); nt.ln(col, p, 2, 'Base Color')
+    p.inputs['Coat Weight'].default_value = 1.0
+    nt.ln(col, p, 2, 'Emission Color'); em = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.3, i_2=0.12); nt.ln(wk2, em); nt.ln(em, p, 0, 'Emission Strength')
+    nz = nt.new('ShaderNodeTexNoise', i_Scale=7.0, i_Detail=6.0, name='wn'); nz.noise_dimensions = '4D'
+    nt.l.new(tc.outputs['Object'], nz.inputs['Vector'])
+    bp = nt.new('ShaderNodeBump', i_Strength=0.35, i_Distance=0.05); nt.ln(nz, bp, 0, 'Height'); nt.ln(bp, p, 0, 'Normal')
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
+    return m
+
+
+def soil_mat(top=(0.32, 0.62, 0.22)):
+    m, nt = mat_new('soil')
+    tc = nt.new('ShaderNodeTexCoord'); sep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tc.outputs['Object'], sep.inputs[0])
+    w = nt.new('ShaderNodeTexWave', i_Scale=1.1, i_Distortion=2.0, i_Detail=3.0); w.wave_type = 'BANDS'; w.bands_direction = 'Z'
+    nt.l.new(tc.outputs['Object'], w.inputs['Vector'])
+    r = nt.new('ShaderNodeValToRGB'); nt.ln(w, r)
+    r.color_ramp.elements[0].color = (0.42, 0.28, 0.17, 1); r.color_ramp.elements[1].color = (0.68, 0.5, 0.33, 1)
+    tg = nt.new('ShaderNodeMapRange', i_1=0.12, i_2=0.2); nt.l.new(sep.outputs[2], tg.inputs[0])
+    mx = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(tg, mx); nt.ln(r, mx, 0, 6); mx.inputs[7].default_value = (*top, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.85); nt.ln(mx, p, 2, 'Base Color')
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
+    return m
+
+
+def tree(x, y, z, s, mats):
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.03 * s, depth=0.25 * s, location=(x, y, z + 0.12 * s), vertices=8)
+    bpy.context.object.data.materials.append(mats[0])
+    for k, (rr, hh) in enumerate([(0.17, 0.32), (0.13, 0.28), (0.09, 0.24)]):
+        bpy.ops.mesh.primitive_cone_add(radius1=rr * s, depth=hh * s, location=(x, y, z + (0.3 + 0.14 * k) * s), vertices=10)
+        bpy.context.object.data.materials.append(mats[1])
+
+
+def mountain(x, y, z, r, h, mats, seed=0):
+    bpy.ops.mesh.primitive_cone_add(radius1=r, depth=h, location=(x, y, z + h / 2), vertices=7)
+    ob = bpy.context.object; ob.rotation_euler = (0, 0, seed)
+    ob.data.materials.append(mats)
+    return ob
+
+
+def snowcap_mat():
+    m, nt = mat_new('mtn')
+    geo = nt.new('ShaderNodeNewGeometry'); sep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(geo.outputs['Position'], sep.inputs[0])
+    sc = nt.new('ShaderNodeMapRange', i_1=1.55, i_2=1.65); nt.l.new(sep.outputs[2], sc.inputs[0])
+    mx = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(sc, mx); mx.inputs[6].default_value = (0.5, 0.45, 0.42, 1); mx.inputs[7].default_value = (0.97, 0.98, 1.0, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.7); nt.ln(mx, p, 2, 'Base Color')
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
+    return m
+
+
+def cloud_blob(name, cx, cz, n=9, seed=1):
+    mb = bpy.data.metaballs.new(name); mb.resolution = 0.06; mb.render_resolution = 0.04
+    ob = link(bpy.data.objects.new(name, mb))
+    rs = random.Random(seed)
+    for k in range(n):
+        e = mb.elements.new(); e.co = (rs.uniform(-0.9, 0.9), rs.uniform(-0.4, 0.4), rs.uniform(-0.05, 0.35)); e.radius = rs.uniform(0.35, 0.55)
+    m = principled_mat('cloudw', (1, 1, 1), 1.0)
+    m.node_tree.nodes['Principled BSDF'].inputs['Emission Color'].default_value = (1, 1, 1, 1)
+    m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = 0.25
+    ob.data.materials.append(m)
+    ob.location = (cx, 0, cz)
+    return ob
+
+
+def sh_xsec(kind):
+    global UPD
+    soft_world((0.75, 0.82, 0.95), 0.9)
+    c = camera(22, (0.05, 200))
+    sun(48, 210, 3.2, (1.0, 0.97, 0.92), 6.0)
+    om = ocean_mat()
+    box('ocean', -XW, XW, -YD, YD, -ZD, 0.0, om)
+    bpy.ops.mesh.primitive_plane_add(size=1, location=(0, 0, 0.004)); sf = bpy.context.object; sf.name = 'surf'
+    sf.scale = (2 * XW, 2 * YD, 1); bpy.ops.object.transform_apply(scale=True); sf.data.materials.append(surf_mat())
+    sm = soil_mat()
+    box('asia', -XW - 2.0, -XW, -YD, YD, -ZD, 0.22, sm)
+    box('sam', XW, XW + 2.2, -YD, YD, -ZD, 0.3, sm)
+    trunk = principled_mat('trunk', (0.3, 0.18, 0.1), 0.8); leaf = principled_mat('leaf', (0.18, 0.55, 0.2), 0.7)
+    rs = random.Random(4)
+    for k in range(9):
+        tree(rs.uniform(-XW - 1.8, -XW - 0.3), rs.uniform(-YD + 0.2, YD - 0.2), 0.22, rs.uniform(0.8, 1.3), (trunk, leaf))
+    mm = snowcap_mat()
+    for k, (x, y, r, h) in enumerate([(XW + 1.2, 0.2, 0.75, 1.75), (XW + 1.6, -0.7, 0.55, 1.45), (XW + 0.8, 0.8, 0.5, 1.2), (XW + 1.7, 0.9, 0.6, 1.6)]):
+        mountain(x, y, 0.3, r, h, mm, k * 0.7)
+    floor = principled_mat('floor', (0.92, 0.94, 0.97), 0.35)
+    bpy.ops.mesh.primitive_plane_add(size=80, location=(0, 0, -ZD - 0.01)); fl = bpy.context.object; fl.data.materials.append(floor); fl.is_shadow_catcher = True
+    # wind streaks
+    wm = flow_mat('wind', (0.85, 0.95, 1.0), 7.0, 'wph', 'wal')
+    rs = random.Random(9); winds = []
+    for k in range(26):
+        L = rs.uniform(1.4, 2.6); y = rs.uniform(-YD, YD); z = rs.uniform(0.35, 1.5)
+        pts = [(L * (i / 10) - L / 2, 0, 0.04 * math.sin(i * 0.6 + k)) for i in range(11)]
+        ob = curve_obj(f'w{k}', pts[::-1], 0.012, wm); ob.location = (rs.uniform(-XW, XW), y, z)
+        winds.append([ob, rs.uniform(0.75, 1.25), L])
+    # upwelling particles
+    pm = glow_mat('upw', (0.7, 0.92, 1.0), 4.0, 'upA')
+    ups = []
+    for k in range(70):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.035, segments=8, ring_count=6, location=(0, 0, 0))
+        o = bpy.context.object; o.data.materials.append(pm); ups.append([o, rs.uniform(1.8, XW - 0.2), rs.uniform(-YD + 0.05, -YD + 0.08) if k % 2 else rs.uniform(-YD, YD), rs.random()])
+    cl = cloud_blob('cloud', -3.4, 2.3, 10, 3)
+    cl2 = cloud_blob('cloud2', -1.8, 2.6, 8, 5); cl2.scale = (0.8, 0.8, 0.8)
+    cm = bpy.data.materials['cloudw']
+    def upd(f):
+        T = (f - 1) / (NF - 1); t = eio(T)
+        if kind == 'S05':
+            loc = Vector((lerp(-4.2, -2.8, t), lerp(-9.0, -8.3, t), lerp(3.2, 2.7, t)))
+            look(c, loc, Vector((lerp(-0.6, 0.6, t), 0, -1.3)))
+            speed = 1.0; wal = ease(f / 12); up_a = ease((f - 150) / 25); thW, thE = -2.6, -0.35; warmE = -1.0
+            cx = -3.4; gw = 0.0
+        else:
+            loc = Vector((lerp(-2.8, -1.2, t), lerp(-8.3, -8.9, t), lerp(2.7, 3.1, t)))
+            look(c, loc, Vector((lerp(0.6, 1.0, t), 0, -1.3)))
+            k = ease((f - 5) / 70)
+            speed = lerp(1.0, 0.15, k); wal = lerp(1.0, 0.25, k)
+            up_a = 1 - ease((f - 5) / 40)
+            s2 = eio((f - 25) / 110)
+            thW = lerp(-2.6, -1.5, s2); thE = lerp(-0.35, -1.5, s2); warmE = lerp(-1.0, 4.0, s2)
+            cx = lerp(-3.4, 0.8, s2)
+            gw = eio((f - 150) / 50)
+        setv('thW', thW); setv('thE', thE); setv('warmE', warmE); setv('gwx', gw); setv('gws', gw * 0.85)
+        setv('wal', wal); setv('upA', up_a)
+        for i, (ob, sp, L) in enumerate(winds):
+            ob.location.x = XW - ((f * 0.075 * sp * speed + i * 0.83) % (2 * XW + 2)) + 1
+            ob.data.materials[0].node_tree.nodes['wph'].outputs[0].default_value = f * 0.04
+        for ob, x, y, ph in ups:
+            u = (ph + f * 0.006) % 1.0
+            ob.location = (x + 0.15 * math.sin(u * 6 + ph * 9), y, lerp(-ZD + 0.15, -0.15, u))
+            ob.scale = (1, 1, 1)
+        cl.location.x = cx; cl2.location.x = cx + 1.6
+        bpy.data.materials['surf'].node_tree.nodes['wn'].inputs['W'].default_value = f * 0.02
+        trk('asia', f, (-XW - 1.1, 0, 0.9)); trk('sam', f, (XW + 1.3, 0.2, 2.2)); trk('warm', f, (-3.0 if kind == 'S05' else 0.5, -YD, -0.8))
+        trk('cold', f, (3.0, -YD, -2.6)); trk('wind', f, (0.5, 0, 1.2)); trk('cloud', f, (cx, 0, 2.9))
+        trk('thw', f, (-XW + 0.4, -YD, thW)); trk('the', f, (XW - 0.4, -YD, thE))
+    UPD = upd
+
+# ======================================================================= S08 heater room (Sketchfab: dylanheyes room + MY_ARTS heater)
+def import_gltf(path):
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    return [o for o in bpy.data.objects if o not in before]
+
+
+def thermometer(x, y, z, h=1.3):
+    glass = bpy.data.materials.new('glass'); glass.use_nodes = True
+    p = glass.node_tree.nodes['Principled BSDF']; p.inputs['Transmission Weight'].default_value = 1.0; p.inputs['Roughness'].default_value = 0.03
+    p.inputs['IOR'].default_value = 1.45
+    merc = principled_mat('merc', (1.0, 0.08, 0.04), 0.25, emit=(1.0, 0.1, 0.03), es=1.2)
+    base = principled_mat('tbase', (0.95, 0.95, 0.97), 0.3)
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.11, depth=h, location=(x, y, z + 0.25 + h / 2), vertices=32)
+    g = bpy.context.object; g.data.materials.append(glass)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.2, location=(x, y, z + 0.22), segments=32, ring_count=16)
+    bpy.context.object.data.materials.append(glass)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.16, location=(x, y, z + 0.22), segments=24, ring_count=12)
+    bpy.context.object.data.materials.append(merc)
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.06, depth=1.0, location=(x, y, z + 0.25), vertices=16)
+    col = bpy.context.object; col.data.materials.append(merc)
+    me = col.data
+    for v in me.vertices: v.co.z += 0.5  # pivot at bottom
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(x, y + 0.13, z + 0.25 + h / 2)); bk = bpy.context.object
+    bk.scale = (0.34, 0.03, h + 0.4); bk.data.materials.append(base)
+    # ticks
+    tm = principled_mat('tick', (0.15, 0.2, 0.3), 0.5)
+    for k in range(9):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(x + 0.13, y + 0.11, z + 0.35 + k * (h - 0.2) / 8)); tk = bpy.context.object
+        tk.scale = (0.06 if k % 2 else 0.1, 0.01, 0.012); tk.data.materials.append(tm)
+    return col
+
+
+def sh_s08():
+    global UPD
+    room = import_gltf(f'{A}/sf/room/scene.gltf')
+    for o in room:
+        if o.type == 'MESH' and ('Backdrop' in o.name):
+            o.hide_render = True
+    hz = import_gltf(f'{A}/sf/heater/scene.gltf')
+    root = [o for o in hz if o.parent is None][0]
+    root.location = (7.0, 8.6, 0.68); root.scale = (1.7, 1.7, 1.7); root.rotation_euler = (0, 0, math.radians(-145))
+    lm = bpy.data.materials.get('light')
+    lp = lm.node_tree.nodes.get('Principled BSDF') if lm else None
+    w = bpy.data.worlds.new('W'); S.world = w; w.use_nodes = True
+    bg = w.node_tree.nodes['Background']; bg.inputs[0].default_value = (0.9, 0.95, 1.0, 1); bg.inputs[1].default_value = 1.6
+    bpy.ops.object.light_add(type='AREA', location=(0, -2, 14.4)); key = bpy.context.object; key.data.energy = 4200; key.data.size = 10
+    key.data.color = (0.92, 0.96, 1.0)
+    bpy.ops.object.light_add(type='POINT', location=(6.2, 7.6, 2.4)); hl = bpy.context.object; hl.data.shadow_soft_size = 1.2
+    hl.data.color = (1.0, 0.42, 0.12)
+    S.view_settings.exposure = -1.35
+    therm = thermometer(1.6, 2.6, 2.07)
+    # expanding heat waves
+    hm = bpy.data.materials.new('heatw'); hm.use_nodes = True; nt = NT(hm); nt.n.clear()
+    lw = nt.new('ShaderNodeLayerWeight', i_Blend=0.35)
+    em = nt.new('ShaderNodeEmission', i_Strength=2.5); em.inputs[0].default_value = (1.0, 0.45, 0.12, 1)
+    tr = nt.new('ShaderNodeBsdfTransparent'); mx = nt.new('ShaderNodeMixShader')
+    av = nt.new('ShaderNodeValue', name='hwA'); mul = nt.new('ShaderNodeMath', operation='MULTIPLY')
+    nt.l.new(lw.outputs['Facing'], mul.inputs[0]); nt.ln(av, mul, 0, 1)
+    pw = nt.new('ShaderNodeMath', operation='POWER', i_1=3.0); nt.ln(mul, pw)
+    nt.ln(pw, mx, 0, 0); nt.ln(tr, mx, 0, 1); nt.ln(em, mx, 0, 2)
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(mx, o)
+    waves = []
+    for k in range(4):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, location=(6.6, 8.0, 1.9), segments=48, ring_count=24)
+        s = bpy.context.object; s.visible_shadow = False
+        m2 = hm.copy(); m2.name = f'heatw{k}'; m2.node_tree.nodes['hwA'].name = f'hwA{k}'
+        s.data.materials.append(m2); waves.append(s)
+    # drifting warm sparks
+    spm = glow_mat('spark', (1.0, 0.55, 0.2), 9.0, 'spA')
+    sparks = []; rs = random.Random(3)
+    for k in range(40):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.035, segments=8, ring_count=6); sp = bpy.context.object
+        sp.data.materials.append(spm); sp.visible_shadow = False
+        sparks.append((sp, rs.uniform(0, math.tau), rs.uniform(-0.3, 1.0), rs.random(), rs.uniform(0.6, 1.4)))
+    c = camera(24, (0.05, 200))
+    def upd(f):
+        T = (f - 1) / (NF - 1); t = eio(T)
+        loc = Vector((lerp(-3.0, -0.5, t), lerp(-9.5, -5.0, t), lerp(6.0, 4.6, t)))
+        look(c, loc, Vector((lerp(4.0, 5.2, t), lerp(6.0, 7.2, t), lerp(2.4, 2.3, t))))
+        on = ease((f - 14) / 16)
+        if lp:
+            lp.inputs['Emission Strength'].default_value = 0.2 + 22 * on
+            lp.inputs['Emission Color'].default_value = (1.0, lerp(0.2, 0.35, on), 0.05, 1)
+        hl.data.energy = 30 + 2600 * on
+        warm = ease((f - 25) / 75)
+        bg.inputs[0].default_value = (lerp(0.9, 1.0, warm), lerp(0.95, 0.82, warm), lerp(1.0, 0.68, warm), 1)
+        key.data.color = (lerp(0.92, 1.0, warm), lerp(0.96, 0.86, warm), lerp(1.0, 0.74, warm))
+        therm.scale.z = lerp(0.15, 0.95, ease((f - 25) / 75))
+        for k, s in enumerate(waves):
+            u = ((f - 22) * 0.012 + k * 0.25)
+            if f < 22 + 0: u = -1
+            ph = u % 1.0 if u >= 0 else 0
+            r = lerp(0.6, 11.0, ph)
+            s.scale = (r, r, r * 0.7)
+            setv(f'hwA{k}', (math.sin(math.pi * ph) * 0.9 * on) if u >= 0 else 0.0)
+        setv('spA', on)
+        for sp, a, h0, ph, sc in sparks:
+            u = (ph + f * 0.008 * sc) % 1.0
+            rr = lerp(0.5, 6.5, u)
+            sp.location = (6.6 + rr * math.cos(a) * 0.9, 8.0 + rr * math.sin(a) * 0.6 - u * 2.5, 1.2 + h0 + u * 3.0 + 0.2 * math.sin(f * 0.1 + a * 5))
+            sp.scale = [math.sin(math.pi * u) * 1.2 + 0.01] * 3
+        trk('heater', f, (6.8, 8.4, 3.2)); trk('therm', f, (1.6, 2.6, 2.07 + 0.25 + 1.3))
+        trk('therm_top', f, (1.6, 2.6, 2.32 + 1.0 * therm.scale.z))
+    UPD = upd
+
+# ======================================================================= build + render
+BUILD = {'S01': sh_s01, 'S02': sh_s02, 'S03': sh_s03, 'S04': sh_s04, 'S05': lambda: sh_xsec('S05'), 'S06': lambda: sh_xsec('S06'),
+         'S07': sh_s07, 'S08': sh_s08, 'S09': sh_s09, 'S10': lambda: sh_india('S10'), 'S11': lambda: sh_india('S11'),
+         'S12': lambda: sh_india('S12')}
 BUILD[SID]()
+S.frame_start, S.frame_end = 1, NF
+EXT = 'jpg'
+if SID in ('S01', 'S03', 'S04', 'S05', 'S06', 'S07', 'S09', 'S10', 'S11', 'S12'):
+    S.render.film_transparent = True
+    S.render.image_settings.file_format = 'WEBP'; S.render.image_settings.color_mode = 'RGBA'; S.render.image_settings.quality = 94
+    EXT = 'webp'
+    bd = bpy.data.objects.get('backdrop')
+    if bd: bd.hide_render = True
+if os.environ.get('NOEMS'):
+    pass
+for m in bpy.data.materials:
+    try: m.cycles.emission_sampling = 'NONE' if (m.name.startswith(('cold', 'wind', 'upw', 'spark', 'heatw', 'boxm', 'indout', 'indshift', 'citym', 'backdrop'))) else m.cycles.emission_sampling
+    except Exception: pass
 
 
 def render_frame(f):
     S.frame_set(f); UPD(f)
-    S.render.filepath = f'{OUT}/{SID}_{f:04d}.jpg'
+    S.render.filepath = f'{OUT}/{SID}_{f:04d}.{EXT}'
     bpy.ops.render.render(write_still=True)
 
 
@@ -1787,12 +1182,14 @@ if os.environ.get("DBG"): exec(open(os.environ["DBG"]).read())
 if MODE == "still":
     for fr in ([FRAME] if FRAME else [1, NF // 2, NF]):
         render_frame(fr)
+    json.dump(TRACK, open(f'{OUT}/track_{SID}_still.json', 'w'))
 elif MODE == 'anim':
     f0 = int(os.environ.get('FR0', 1)); f1 = int(os.environ.get('FR1', NF))
-    for fr in range(f0, f1 + 1, int(os.environ.get('FSTEP', '1'))):
+    for fr in range(f0, f1 + 1):
         render_frame(fr)
+    json.dump(TRACK, open(f'{OUT}/track_{SID}_{f0}.json', 'w'))
 elif MODE == 'track':
     for fr in range(1, NF + 1):
-        S.frame_set(fr); UPD(fr)
+        S.frame_set(fr); UPD(fr); bpy.context.view_layer.update(); UPD(fr)
     json.dump(TRACK, open(f'{OUT}/track_{SID}.json', 'w'))
 print('PLDONE')
