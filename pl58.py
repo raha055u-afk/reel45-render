@@ -116,7 +116,7 @@ def add_haze(m, col, k, strength=1.0, name='haze'):
     inv = nt.new('ShaderNodeMath', operation='SUBTRACT', i_0=1.0); nt.l.new(ex.outputs[0], inv.inputs[1])
     fac = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=1.0, label=name, name=name)
     nt.ln(inv, fac)
-    em = nt.new('ShaderNodeEmission', i_Color=(*col, 1), i_Strength=strength)
+    em = nt.new('ShaderNodeEmission', i_Color=(*col, 1), i_Strength=strength * HSTR[0])
     em.name = name + '_em'
     mx = nt.new('ShaderNodeMixShader')
     nt.l.new(fac.outputs[0], mx.inputs[0]); nt.l.new(src, mx.inputs[1]); nt.l.new(em.outputs[0], mx.inputs[2])
@@ -294,6 +294,7 @@ UPD = None
 TRACK = {}
 MATS = {}
 HK = [0.0005]
+HSTR = [1.0]
 HAZE = [(0.62, 0.64, 0.66)]
 
 
@@ -436,34 +437,34 @@ def terrain_mat(name='terrain'):
     pos = geo.outputs['Position']
     n_big = noise_node(nt, pos, 0.003, 4); n_mid = noise_node(nt, pos, 0.02, 6); n_fine = noise_node(nt, pos, 0.25, 8, 0.6)
     n_xf = noise_node(nt, pos, 2.2, 4, 0.6)
-    slope = mrange(nt, sep.outputs['Z'], 0.62, 0.86)       # 0 steep 1 flat
+    slope = mrange(nt, sep.outputs['Z'], 0.5, 0.8)       # 0 steep 1 flat
     sl = mrange(nt, mth(nt, 'ADD', slope, mth(nt, 'MULTIPLY', mth(nt, 'SUBTRACT', n_mid.outputs['Fac'], 0.5), 0.8)), 0.25, 0.75)
     # rock
-    rock = ramp(nt, n_fine.outputs['Fac'], [(0.3, (0.13, 0.13, 0.135)), (0.7, (0.33, 0.32, 0.31))])
+    rock = ramp(nt, n_fine.outputs['Fac'], [(0.3, (0.1, 0.1, 0.105)), (0.7, (0.3, 0.29, 0.28))])
     rock2 = mixc(nt, mrange(nt, n_big.outputs['Fac'], 0.4, 0.6), rock.outputs[0], (0.2, 0.17, 0.14), 'MULTIPLY')
     rockc = mixc(nt, 0.35, rock.outputs[0], rock2)
     wv_ = nt.new('ShaderNodeTexWave', i_Scale=0.006, i_Distortion=14.0, i_Detail=6.0); wv_.wave_type = 'BANDS'; wv_.bands_direction = 'Z'
     nt.l.new(pos, wv_.inputs['Vector'])
-    strata = ramp(nt, wv_.outputs['Fac'], [(0.2, (0.7, 0.7, 0.7)), (0.8, (1.15, 1.12, 1.1))])
+    strata = ramp(nt, wv_.outputs['Fac'], [(0.2, (0.86, 0.86, 0.86)), (0.8, (1.08, 1.06, 1.04))])
     rockc = mixc(nt, 1.0, rockc, strata.outputs[0], 'MULTIPLY')
     # meadow (june, wet): green with brown patches
-    mead = ramp(nt, n_mid.outputs['Fac'], [(0.35, (0.05, 0.075, 0.025)), (0.55, (0.085, 0.10, 0.04)), (0.7, (0.12, 0.10, 0.06))])
+    mead = ramp(nt, n_mid.outputs['Fac'], [(0.35, (0.1, 0.15, 0.04)), (0.55, (0.15, 0.2, 0.06)), (0.7, (0.22, 0.2, 0.11))])
     meadc = mixc(nt, mrange(nt, n_xf.outputs['Fac'], 0.3, 0.7, 0.75, 1.15), mead.outputs[0], (1, 1, 1), 'MULTIPLY')
     col = mixc(nt, sl, rockc, meadc)
     # scree / moraine grey on the valley floor upstream (low slopes, z>60)
     scr = mth(nt, 'MULTIPLY', mth(nt, 'MULTIPLY', mrange(nt, psep.outputs['Z'], 15, 60), mrange(nt, psep.outputs['Z'], 700, 520)), mrange(nt, mth(nt, 'ADD', n_big.outputs['Fac'], mth(nt, 'MULTIPLY', slope, 0.4)), 0.5, 0.75))
-    scrc = ramp(nt, n_xf.outputs['Fac'], [(0.3, (0.16, 0.155, 0.15)), (0.7, (0.36, 0.35, 0.33))])
-    col = mixc(nt, mth(nt, 'MULTIPLY', scr, 0.85), col, scrc.outputs[0])
+    scrc = ramp(nt, n_xf.outputs['Fac'], [(0.3, (0.19, 0.185, 0.18)), (0.7, (0.4, 0.39, 0.37))])
+    col = mixc(nt, mth(nt, 'MULTIPLY', scr, 0.6), col, scrc.outputs[0])
     # snow: height + flatness + noise, controllable
     sv = valnode(nt, 'snowz', 950.0)
     sh = mth(nt, 'SUBTRACT', psep.outputs['Z'], sv)
     shn = mth(nt, 'ADD', sh, mth(nt, 'MULTIPLY', mth(nt, 'SUBTRACT', n_mid.outputs['Fac'], 0.5), 700.0))
     snow = mth(nt, 'MULTIPLY', mrange(nt, shn, 0, 160), mrange(nt, sep.outputs['Z'], 0.35, 0.6))
-    snowc = ramp(nt, n_fine.outputs['Fac'], [(0.4, (0.72, 0.74, 0.78)), (0.6, (0.88, 0.9, 0.93))])
+    snowc = ramp(nt, n_fine.outputs['Fac'], [(0.4, (0.86, 0.89, 0.93)), (0.6, (0.97, 0.98, 1.0))])
     col = mixc(nt, snow, col, snowc.outputs[0])
     # glacier
     ga = nt.new('ShaderNodeAttribute'); ga.attribute_name = 'glac'
-    gl = ramp(nt, n_mid.outputs['Fac'], [(0.35, (0.42, 0.44, 0.47)), (0.6, (0.8, 0.83, 0.87))])
+    gl = ramp(nt, n_mid.outputs['Fac'], [(0.35, (0.34, 0.35, 0.37)), (0.6, (0.6, 0.63, 0.68))])
     col = mixc(nt, ga.outputs['Fac'], col, gl.outputs[0])
     # wetness darkening (rain)
     wv = valnode(nt, 'wet', 0.0)
@@ -489,15 +490,15 @@ def town_ground_mat(name='townground'):
     geo = nt.new('ShaderNodeNewGeometry'); pos = geo.outputs['Position']
     n1 = noise_node(nt, pos, 0.04, 5); n2 = noise_node(nt, pos, 0.6, 6, 0.6); n3 = noise_node(nt, pos, 6.0, 3, 0.5)
     vo = nt.new('ShaderNodeTexVoronoi', i_Scale=9.0, i_Randomness=1.0); nt.l.new(pos, vo.inputs['Vector'])
-    base = ramp(nt, n2.outputs['Fac'], [(0.3, (0.12, 0.11, 0.095)), (0.7, (0.3, 0.28, 0.25))])
+    base = ramp(nt, n2.outputs['Fac'], [(0.3, (0.19, 0.175, 0.15)), (0.7, (0.4, 0.37, 0.33))])
     peb = mrange(nt, vo.outputs['Distance'], 0.0, 0.5, 1.25, 0.8)
     col = mixc(nt, 1.0, base.outputs[0], (1, 1, 1), 'MULTIPLY')
     cc = nt.new('ShaderNodeCombineColor'); [nt.l.new(peb, cc.inputs[k]) for k in range(3)]
     col = mixc(nt, 1.0, col, cc.outputs[0], 'MULTIPLY')
-    grass = ramp(nt, n1.outputs['Fac'], [(0.5, (0.0, 0.0, 0.0)), (0.62, (1, 1, 1))])
-    col = mixc(nt, mth(nt, 'MULTIPLY', grass.outputs[0], 0.7), col, (0.07, 0.085, 0.035))
+    grass = ramp(nt, n1.outputs['Fac'], [(0.44, (0.0, 0.0, 0.0)), (0.58, (1, 1, 1))])
+    col = mixc(nt, mth(nt, 'MULTIPLY', grass.outputs[0], 0.7), col, (0.13, 0.21, 0.05))
     debris = valnode(nt, 'mud', 0.0)
-    mud = ramp(nt, n3.outputs['Fac'], [(0.3, (0.13, 0.11, 0.09)), (0.7, (0.22, 0.19, 0.16))])
+    mud = ramp(nt, n3.outputs['Fac'], [(0.3, (0.27, 0.23, 0.18)), (0.7, (0.45, 0.39, 0.31))])
     col = mixc(nt, debris, col, mud.outputs[0])
     wv = valnode(nt, 'wet', 0.0)
     col = mixc(nt, wv, col, mixc(nt, 1.0, col, (0.6, 0.6, 0.6), 'MULTIPLY'))
@@ -712,7 +713,7 @@ def build_temple(loc=(0, 0, 0)):
     bb = [t.matrix_world @ Vector(c) for c in t.bound_box]
     print('TEMPLE BB', [round(min(v[i] for v in bb), 1) for i in range(3)], [round(max(v[i] for v in bb), 1) for i in range(3)])
     # plinth / courtyard flagstones
-    pm = stone_mat('flag', (0.46, 0.44, 0.41), (1.6, 1.0), 0.8)
+    pm = stone_mat('flag', (0.64, 0.61, 0.56), (1.6, 1.0), 0.85)
     pl = plane('plinth', 46, 70, (loc[0], loc[1] - 4, loc[2] + 0.05)); set_mat(pl, pm)
     return t
 
@@ -865,7 +866,7 @@ def wall_mat(name='plaster'):
     win = mth(nt, 'MULTIPLY', mth(nt, 'MULTIPLY', wu, wvv), low)
     band = mth(nt, 'LESS_THAN', fv, 0.1)
     band = mth(nt, 'MULTIPLY', band, low)
-    pal = ramp(nt, at.outputs['Fac'], [(0.0, (0.42, 0.4, 0.36)), (0.2, (0.5, 0.47, 0.41)), (0.4, (0.36, 0.37, 0.38)), (0.6, (0.48, 0.42, 0.33)), (0.8, (0.3, 0.29, 0.27)), (0.9, (0.45, 0.33, 0.25))])
+    pal = ramp(nt, at.outputs['Fac'], [(0.0, (0.78, 0.75, 0.68)), (0.2, (0.82, 0.7, 0.48)), (0.4, (0.55, 0.66, 0.78)), (0.6, (0.8, 0.6, 0.55)), (0.8, (0.72, 0.72, 0.7)), (0.9, (0.6, 0.74, 0.62))])
     pal.color_ramp.interpolation = 'CONSTANT'
     n1 = noise_node(nt, uvn.outputs[0], 0.6, 5)
     dirt = mrange(nt, sep.outputs[1], 0.0, 2.5, 0.55, 1.0)
@@ -873,7 +874,7 @@ def wall_mat(name='plaster'):
     col = mixc(nt, 1.0, pal.outputs[0], cc.outputs[0], 'MULTIPLY')
     col = mixc(nt, 0.25, col, n1.outputs['Color'], 'MULTIPLY')
     col = mixc(nt, mth(nt, 'MULTIPLY', band, 0.6), col, (0.18, 0.17, 0.16))
-    col = mixc(nt, win, col, (0.03, 0.035, 0.04))
+    col = mixc(nt, win, col, (0.07, 0.09, 0.12))
     wv = valnode(nt, 'wet', 0.0)
     col = mixc(nt, wv, col, mixc(nt, 1.0, col, (0.7, 0.7, 0.7), 'MULTIPLY'))
     bsdf = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.85); nt.l.new(col, bsdf.inputs['Base Color'])
@@ -886,7 +887,7 @@ def wall_mat(name='plaster'):
 def roof_mat(name='tin'):
     m, nt = mat_new(name)
     at = nt.new('ShaderNodeAttribute'); at.attribute_name = 'tint'; at.attribute_type = 'GEOMETRY'
-    pal = ramp(nt, at.outputs['Fac'], [(0.0, (0.05, 0.13, 0.34)), (0.3, (0.06, 0.24, 0.1)), (0.5, (0.36, 0.05, 0.04)), (0.7, (0.4, 0.4, 0.4)), (0.85, (0.06, 0.16, 0.38))])
+    pal = ramp(nt, at.outputs['Fac'], [(0.0, (0.04, 0.2, 0.62)), (0.3, (0.07, 0.42, 0.15)), (0.5, (0.62, 0.08, 0.05)), (0.7, (0.62, 0.62, 0.64)), (0.85, (0.08, 0.3, 0.68))])
     pal.color_ramp.interpolation = 'CONSTANT'
     uvn = nt.new('ShaderNodeUVMap'); uvn.uv_map = 'wuv'
     wave = nt.new('ShaderNodeTexWave', i_Scale=1.0, i_Distortion=0.0); wave.wave_type = 'BANDS'; wave.bands_direction = 'X'
@@ -1068,10 +1069,10 @@ def water_mat(name='flood'):
     foam = mrange(nt, mth(nt, 'SUBTRACT', s, thr), 0.0, 0.08)
     foam = mth(nt, 'MAXIMUM', foam, mrange(nt, mth(nt, 'MULTIPLY', fo.outputs['Fac'], mth(nt, 'MULTIPLY', s, 1.7)), 0.45, 0.9))
     fv = valnode(nt, 'foamamt', 1.0); foam = mth(nt, 'MULTIPLY', foam, fv)
-    mud = ramp(nt, s, [(0.3, (0.075, 0.06, 0.045)), (0.7, (0.2, 0.17, 0.13))])
-    col = mixc(nt, foam, mud.outputs[0], (0.55, 0.5, 0.44))
-    bsdf = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.3); nt.l.new(col, bsdf.inputs['Base Color'])
-    nt.l.new(mrange(nt, foam, 0, 1, 0.36, 0.75), bsdf.inputs['Roughness'])
+    mud = ramp(nt, s, [(0.3, (0.1, 0.078, 0.055)), (0.7, (0.25, 0.2, 0.14))])
+    col = mixc(nt, foam, mud.outputs[0], (0.92, 0.91, 0.88))
+    bsdf = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.2); nt.l.new(col, bsdf.inputs['Base Color'])
+    nt.l.new(mrange(nt, foam, 0, 1, 0.16, 0.8), bsdf.inputs['Roughness'])
     bump = nt.new('ShaderNodeBump', i_Strength=0.45, i_Distance=0.3); nt.l.new(s, bump.inputs['Height'])
     nt.l.new(bump.outputs[0], bsdf.inputs['Normal'])
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(bsdf, o)
@@ -1154,8 +1155,9 @@ def lake_mat():
     geo = nt.new('ShaderNodeNewGeometry')
     n = noise_node(nt, geo.outputs['Position'], 0.15, 6)
     tv = valnode(nt, 'time', 0.0)
-    bsdf = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.08)
-    bsdf.inputs['Base Color'].default_value = (0.02, 0.04, 0.045, 1)
+    bsdf = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.12)
+    bsdf.inputs['Base Color'].default_value = (0.12, 0.36, 0.38, 1)
+    bsdf.inputs['Subsurface Weight'].default_value = 0.0
     bump = nt.new('ShaderNodeBump', i_Strength=0.18, i_Distance=0.2); nt.l.new(n.outputs['Fac'], bump.inputs['Height'])
     nt.l.new(bump.outputs[0], bsdf.inputs['Normal'])
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(bsdf, o)
@@ -1386,9 +1388,9 @@ def env(kind='storm', town=True, town_mode='2013', temple=True, flood=False, flo
     return R
 
 
-def mist_cards(n=24, yr=(-300, 200), xr=(-160, 160), z=6.0, size=(60, 26), dens=0.55, seed=4, col=(0.7, 0.7, 0.68)):
+def mist_cards(n=24, yr=(-300, 200), xr=(-160, 160), z=6.0, size=(60, 26), dens=0.55, seed=4, col=(0.94, 0.95, 0.97)):
     r = random.Random(seed)
-    mats = [cloud_mat(f'mist{seed}_{i}', dens, col, 0.3, seed=i * 2.3 + seed, stretch=1.0) for i in range(4)]
+    mats = [cloud_mat(f'mist{seed}_{i}', dens * 0.6, col, 0.12, seed=i * 2.3 + seed, stretch=1.0) for i in range(4)]
     for i in range(n):
         x = r.uniform(*xr); y = r.uniform(*yr); s = r.uniform(0.7, 1.3)
         cloud_card((x, y, floor_base(y) + z + r.uniform(-1, 3)), size[0] * s, size[1] * s, (math.radians(90 - r.uniform(0, 20)), 0, r.uniform(-0.5, 0.5)),
@@ -1398,7 +1400,7 @@ def mist_cards(n=24, yr=(-300, 200), xr=(-160, 160), z=6.0, size=(60, 26), dens=
 def wall_clouds(seed=8, n=26):
     """cloud banks hugging the valley walls (rainy monsoon look)"""
     r = random.Random(seed)
-    mats = [cloud_mat(f'wc{seed}_{i}', 0.85, (0.72, 0.74, 0.77), 0.45, seed=i * 4.1 + seed) for i in range(4)]
+    mats = [cloud_mat(f'wc{seed}_{i}', 0.85, (0.95, 0.96, 0.98), 0.5, seed=i * 4.1 + seed) for i in range(4)]
     for i in range(n):
         y = r.uniform(-1400, 2600); side = r.choice([-1, 1])
         x = side * r.uniform(330, 650); z = floor_base(y) + r.uniform(220, 700)
@@ -1639,7 +1641,7 @@ def sh_ice():
     R = env('ice', town=False, flood=False)
     bpy.data.objects['plinth'].hide_render = True
     ice = build_ice()
-    low_clouds(14, (-600, 600), (-800, 2600), (500, 900), (900, 500), 0.7, 9, col=(0.85, 0.88, 0.92))
+    low_clouds(10, (-600, 600), (-800, 2600), (650, 1000), (900, 500), 0.35, 9, col=(0.95, 0.96, 0.98))
     c = camera(24, (1, 80000))
     def upd(f):
         campath(c, f, [(1, (150, -260, 95), (0, 30, 18), 24), (200, (60, -190, 70), (0, 10, 16), 26)], ease_all=eio, clearance=10)
@@ -1660,9 +1662,14 @@ def sh_after():
     set_val('mud', 1.0)
     doom_state(T, 0, None, gone=True)
     wall_clouds(12, 24)
+    HL = build_heli()
     c = camera(28, (0.5, 60000))
     def upd(f):
         campath(c, f, [(1, (80, -175, 38), (0, 0, 8), 28), (65, (72, -160, 34), (0, 2, 8), 29)], ease_all=eio, clearance=4)
+        u = f / 65.0
+        hp = (-2 + 54 * u, -86 + 28 * u, 41 + 4 * u)
+        heli_pose(*HL, f, hp, math.atan2(28, 54) + math.pi / 2, 0.08, 0.05)
+        trk('heli', f, (hp[0], hp[1], hp[2] + 4))
         clouds_update(f, 0.6)
         trk('temple', f, T_TOP); trk('boulder', f, (B_POS[0], B_POS[1], 4.5))
     UPD = upd
@@ -1747,11 +1754,12 @@ def sh_moraine():
     global UPD
     CLAMP[0] = False
     HK[0] = 0.0; HAZE[0] = (0, 0, 0)
-    studio_world((0.01, 0.014, 0.022), 1.0)
-    area_light((-30, -60, 70), (10, 0, 5), 60000, 40, (0.85, 0.9, 1.0))
-    area_light((80, -30, 30), (10, 0, 5), 25000, 30, (1.0, 0.8, 0.6))
+    studio_world((0.62, 0.7, 0.8), 1.0)
+    area_light((-30, -60, 70), (10, 0, 5), 45000, 40, (1.0, 0.97, 0.92))
+    area_light((80, -30, 30), (10, 0, 5), 15000, 30, (1.0, 0.85, 0.7))
+    fl = principled_mat('sfloor', (0.72, 0.76, 0.82), 0.8); plane('sfloor', 3000, 3000, (0, 0, -12.05), 0); set_mat(bpy.data.objects['sfloor'], fl)
     # bedrock slab (cut section)
-    rockm = principled_mat('bed', (0.05, 0.055, 0.065), 0.9)
+    rockm = principled_mat('bed', (0.34, 0.33, 0.32), 0.9)
     box('bed', 220, 40, 12, (0, 0, -6), rockm)
     # moraine trapezoid body
     morm = moraine_mat()
@@ -1772,8 +1780,8 @@ def sh_moraine():
     # lake water block (left of dam)
     wm, nt = mat_new('swater')
     p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.05, i_IOR=1.33)
-    p.inputs['Base Color'].default_value = (0.05, 0.17, 0.2, 1); p.inputs['Transmission Weight'].default_value = 0.6
-    e = nt.new('ShaderNodeEmission', i_Strength=0.12); e.inputs[0].default_value = (0.04, 0.16, 0.2, 1)
+    p.inputs['Base Color'].default_value = (0.1, 0.45, 0.55, 1); p.inputs['Transmission Weight'].default_value = 0.5
+    e = nt.new('ShaderNodeEmission', i_Strength=0.35); e.inputs[0].default_value = (0.1, 0.5, 0.6, 1)
     ad = nt.new('ShaderNodeAddShader'); nt.ln(p, ad, 0, 0); nt.ln(e, ad, 0, 1)
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(ad, o)
     water = mesh_np('water', [(0,0,0)]*8, Fc, wm)
@@ -1800,11 +1808,11 @@ def sh_wall():
     global UPD
     CLAMP[0] = False
     HK[0] = 0.0; HAZE[0] = (0, 0, 0)
-    studio_world((0.012, 0.015, 0.022), 1.0)
-    area_light((-6, -8, 9), (0, 0, 1.2), 2500, 6, (0.9, 0.93, 1.0))
-    area_light((7, -3, 4), (0, 0, 1.2), 1200, 4, (1.0, 0.75, 0.5))
-    area_light((0, 8, 6), (0, 0, 1.2), 900, 6, (0.6, 0.7, 1.0))
-    sm = stone_mat('wstone', (0.42, 0.4, 0.37), (9.0, 9.0), 0.6)
+    studio_world((0.62, 0.7, 0.8), 0.5)
+    area_light((-6, -8, 9), (0, 0, 1.2), 1500, 6, (1.0, 0.97, 0.92))
+    area_light((7, -3, 4), (0, 0, 1.2), 700, 4, (1.0, 0.8, 0.6))
+    area_light((0, 8, 6), (0, 0, 1.2), 500, 6, (0.8, 0.88, 1.0))
+    sm = stone_mat('wstone', (0.5, 0.47, 0.42), (9.0, 9.0), 0.65)
     BL = []
     L, Hh, D = 1.3, 0.55, 0.5
     for row in range(4):
@@ -1829,8 +1837,8 @@ def sh_wall():
             parts = [box('cl', 0.36, 0.06, 0.04, (x, y, top), cm), box('cl', 0.05, 0.16, 0.04, (x - 0.18, y, top), cm), box('cl', 0.05, 0.16, 0.04, (x + 0.18, y, top), cm)]
             for pp in parts: pp['home'] = tuple(pp.location); CL.append(pp)
     # ground
-    gm = principled_mat('gnd', (0.03, 0.035, 0.045), 0.9)
-    plane('gnd', 40, 40, (0, 0, 0), 0); set_mat(bpy.data.objects['gnd'], gm)
+    gm = principled_mat('gnd', (0.72, 0.76, 0.82), 0.85)
+    plane('gnd', 400, 400, (0, 0, 0), 0); set_mat(bpy.data.objects['gnd'], gm)
     c = camera(32, (0.05, 500))
     def upd(f):
         a = math.radians(-35 + 25 * eio(f / 178.0))
@@ -1851,6 +1859,240 @@ def sh_wall():
 
 
 BUILD.update({'S04': sh_moraine, 'S09': sh_wall})
+
+# ================= v2: bright clean daylight + Sketchfab assets =================
+SF = f'{A}/sf/clean'
+
+
+def _fix_imported_mats(objs, metal0=True, bright=1.0):
+    done = set()
+    for o in objs:
+        if o.type != 'MESH': continue
+        for m in o.data.materials:
+            if m is None or m.name in done: continue
+            done.add(m.name)
+            m.blend_method = 'OPAQUE'
+            try: m.surface_render_method = 'DITHERED'
+            except Exception: pass
+            nt = m.node_tree; p = nt.nodes.get('Principled BSDF')
+            if p is None: continue
+            for l in list(p.inputs['Alpha'].links): nt.links.remove(l)
+            p.inputs['Alpha'].default_value = 1.0
+            if metal0:
+                for l in list(p.inputs['Metallic'].links): nt.links.remove(l)
+                p.inputs['Metallic'].default_value = 0.0
+            if bright != 1.0 and p.inputs['Base Color'].links:
+                src = p.inputs['Base Color'].links[0].from_socket
+                hs = nt.nodes.new('ShaderNodeHueSaturation'); hs.inputs['Value'].default_value = bright; hs.inputs['Saturation'].default_value = 1.08
+                nt.links.new(src, hs.inputs['Color']); nt.links.new(hs.outputs[0], p.inputs['Base Color'])
+            add_haze(m, HAZE[0], HK[0], 1.0)
+
+
+def import_glb(fn):
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=f'{SF}/{fn}.glb')
+    objs = [o for o in bpy.data.objects if o not in before]
+    for o in objs:
+        if o.parent: o.parent = None
+    return objs
+
+
+# ---------- sky ----------
+def weather(kind):
+    HSTR[0] = float(os.environ.get('V2H', '1.7'))
+    if kind in ('storm', 'grey'):
+        HK[0] = 0.00012; HAZE[0] = (0.8, 0.86, 0.94)
+    elif kind == 'ice':
+        HK[0] = 0.00014; HAZE[0] = (0.82, 0.88, 0.96)
+    else:
+        HK[0] = 0.00010; HAZE[0] = (0.78, 0.85, 0.95)
+
+
+def sky_bright(elev=40.0, rot=200.0, sky=1.0, sun_str=4.0, sun_col=(1.0, 0.95, 0.88), expo=-0.6):
+    w, so = sky_sun(elev, rot, sky, sun_str, sun_col, dust=0.5, air=1.0)
+    so.data.angle = math.radians(2.5)
+    S.view_settings.exposure = expo + float(os.environ.get('EXPO', '0'))
+    return w, so
+
+
+def env(kind='storm', town=True, town_mode='2013', temple=True, flood=False, flood_kw=None, outer=True, clouds=True, rocks_floor=False, rocks_town=False):
+    weather(kind)
+    E = float(os.environ.get('V2E', '-1.7'))
+    if kind == 'storm': sky_bright(36, 200, SKYK[0], 3.2, (1.0, 0.96, 0.9), E)
+    elif kind == 'grey': sky_bright(40, 210, SKYK[0], 3.3, (1.0, 0.95, 0.88), E)
+    elif kind == 'ice': sky_bright(34, 160, SKYK[0], 3.2, (1.0, 0.97, 0.93), E - 0.6)
+    else: sky_bright(38, 215, SKYK[0], 3.4, (1.0, 0.93, 0.84), E)
+    ter = build_terrain(outer=outer, town=True)
+    R = {'ter': ter}
+    if rocks_floor or rocks_town:
+        for ob, on in ((ter, rocks_floor), (bpy.data.objects.get('town'), rocks_town)):
+            if ob is None or not on: continue
+            me = ob.data; n = len(me.vertices)
+            co = np.zeros(n * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+            fb = np.array([floor_base(y) for y in co[:, 1]], np.float32)
+            d = np.clip(1 - np.abs(co[:, 2] - fb) / 12.0, 0, 1)
+            if ob is ter: d *= np.clip((co[:, 1] - 300) / 200, 0, 1) * np.clip((1930 - co[:, 1]) / 40, 0, 1)
+            else: d *= (np.abs(co[:, 0]) > 30) | (co[:, 1] > 45) | (co[:, 1] < -50)
+            at = me.attributes.new('rk', 'FLOAT', 'POINT'); at.data.foreach_set('value', d.astype(np.float32))
+            scatter_rocks(ob, 'rk', 0.0045 if ob is ter else 0.007, (0.5, 1.9) if ob is ter else (0.4, 1.4), name='rs' + ob.name)
+    if temple: R['temple'] = build_temple()
+    if town: R['town'] = build_town(5, town_mode)
+    if flood: R['flood'] = build_flood(obst_a=OB_A, obst_b=OB_B, **(flood_kw or {}))
+    set_val('wet', 0.12 if kind == 'storm' else 0.0)
+    if kind == 'ice': set_val('snowz', -300.0)
+    return R
+
+
+SKYK = [float(os.environ.get('V2S', '0.4'))]
+
+
+# ---------- Sketchfab houses in the town ----------
+HOUSES = []
+
+
+def load_houses():
+    if HOUSES: return HOUSES
+    for fn, br in (('h_uk', 1.15), ('h_desi', 1.1), ('h_nepal', 1.05)):
+        objs = import_glb(fn)
+        ms = [o for o in objs if o.type == 'MESH']
+        _fix_imported_mats(ms, True, br)
+        o = ms[0]
+        for x in objs:
+            if x is not o: bpy.data.objects.remove(x, do_unlink=True)
+        o.location = (0, 0, -9000); o.hide_render = True; o.hide_viewport = True
+        HOUSES.append((o.data, Vector(o.dimensions)))
+    return HOUSES
+
+
+class Town2(Town):
+    def __init__(self, B, wmat, rmat):
+        H = load_houses()
+        r = random.Random(77)
+        self.inst = {}
+        for i, b in enumerate(B):
+            if not ((b['gable'] and r.random() < 0.85) or r.random() < 0.4): continue
+            k = r.choice([0, 0, 1, 2])
+            me, dm = H[k]
+            rot90 = (b['w'] >= b['d']) != (dm.x >= dm.y)
+            mx, my = (dm.y, dm.x) if rot90 else (dm.x, dm.y)
+            s = math.sqrt(b['w'] * b['d'] / (mx * my))
+            sx = min(max(b['w'] / mx, s * 0.82), s * 1.22); sy = min(max(b['d'] / my, s * 0.82), s * 1.22)
+            sz = min(max((b['h'] + 2.5) / dm.z, s * 0.85), s * 1.35)
+            ob = bpy.data.objects.new(f'house{i}', me); link(ob)
+            flip = r.choice([0, math.pi])
+            self.inst[i] = (ob, (sx, sy, sz) if not rot90 else (sy, sx, sz), (math.pi / 2 if rot90 else 0.0) + flip)
+        Town.__init__(self, B, wmat, rmat)
+
+    def set_state(self, st):
+        st = list(st) if st is not None else [(0, 0, 0, 0)] * len(self.B)
+        st2 = list(st)
+        for i in self.inst: st2[i] = (500.0, 0, 0, 0)
+        Town.set_state(self, st2)
+        for i, (ob, sc, rz) in self.inst.items():
+            b = self.B[i]
+            sink, tilt, dx, dy = st[i]
+            M = (Matrix.Translation((b['x'] + dx, b['y'] + dy, b['z'] - sink - 0.35)) @ Matrix.Rotation(b['rot'], 4, 'Z') @
+                 Matrix.Rotation(tilt, 4, 'X') @ Matrix.Rotation(rz, 4, 'Z') @ Matrix.Diagonal((*sc, 1.0)))
+            ob.matrix_world = M
+            ob.hide_render = sink > b['h'] + 5
+
+
+def build_town(seed=5, mode='2013'):
+    MATS['plaster'] = wall_mat(); MATS['tin'] = roof_mat()
+    B = gen_buildings(seed, mode)
+    return Town2(B, MATS['plaster'], MATS['tin'])
+
+
+# ---------- Sketchfab photoscan boulders ----------
+def cliff_mat(name='cliff', tilak=False):
+    m, nt = mat_new(name)
+    T = f'{A}/sf/cliffrock/textures/CliffRock_0006_120kHigh_Material_'
+    uv = nt.new('ShaderNodeUVMap')
+    bc = nt.new('ShaderNodeTexImage'); bc.image = img(T + 'baseColor.jpeg'); nt.ln(uv, bc)
+    nm_i = nt.new('ShaderNodeTexImage'); nm_i.image = img(T + 'normal.jpeg', nc=True); nt.ln(uv, nm_i)
+    nmap = nt.new('ShaderNodeNormalMap', i_Strength=1.0); nt.l.new(nm_i.outputs['Color'], nmap.inputs['Color'])
+    hsv = nt.new('ShaderNodeHueSaturation', i_Saturation=0.75, i_Value=1.45); nt.l.new(bc.outputs['Color'], hsv.inputs['Color'])
+    col = hsv.outputs[0]
+    col = mixc(nt, 1.0, col, (1.0, 0.97, 0.92), 'MULTIPLY')
+    if tilak:
+        tc = nt.new('ShaderNodeTexCoord')
+        d = nt.new('ShaderNodeVectorMath', operation='DISTANCE'); nt.l.new(tc.outputs['Object'], d.inputs[0])
+        d.inputs[1].default_value = (0.0, -2.2, 1.6); d.name = 'tilakc'
+        rr = valnode(nt, 'tilakr', 0.3)
+        nn = noise_node(nt, tc.outputs['Object'], 6.0, 4)
+        dd = mth(nt, 'ADD', mth(nt, 'DIVIDE', d.outputs['Value'], rr), mth(nt, 'MULTIPLY', nn.outputs['Fac'], 1.3))
+        msk = mrange(nt, dd, 1.2, 1.0)
+        tv = valnode(nt, 'tilak', 1.0)
+        msk = mth(nt, 'MULTIPLY', msk, tv)
+        col = mixc(nt, mth(nt, 'MULTIPLY', msk, 0.9), col, (0.62, 0.04, 0.012))
+        msk2 = mth(nt, 'MULTIPLY', mrange(nt, dd, 1.75, 1.55), mth(nt, 'SUBTRACT', 1.0, mrange(nt, dd, 1.35, 1.25)))
+        col = mixc(nt, mth(nt, 'MULTIPLY', msk2, mth(nt, 'MULTIPLY', tv, 0.75)), col, (0.85, 0.42, 0.04))
+    wv = valnode(nt, 'wet', 0.0)
+    col = mixc(nt, wv, col, mixc(nt, 1.0, col, (0.6, 0.6, 0.6), 'MULTIPLY'))
+    bsdf = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.82); nt.l.new(col, bsdf.inputs['Base Color'])
+    nt.l.new(mrange(nt, wv, 0, 1, 0.82, 0.35), bsdf.inputs['Roughness'])
+    nt.l.new(nmap.outputs[0], bsdf.inputs['Normal'])
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(bsdf, o)
+    add_haze(m, HAZE[0], HK[0], 1.0)
+    return m
+
+
+def load_rocks():
+    if ROCKS: return ROCKS
+    MATS['rock'] = cliff_mat()
+    hi = import_glb('cliff_hi'); hi = [o for o in hi if o.type == 'MESH'][0]
+    lo = import_glb('cliff_lo'); lo = [o for o in lo if o.type == 'MESH'][0]
+    for o in (hi, lo):
+        o.data.materials.clear(); o.data.materials.append(MATS['rock'])
+        o.data.polygons.foreach_set('use_smooth', np.ones(len(o.data.polygons), bool))
+    ROCKS[0] = hi
+    rs = np.random.RandomState(5)
+    for i in range(1, 6):
+        me = lo.data.copy()
+        V = np.zeros(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3)
+        a = rs.uniform(0, 6.28); b = rs.uniform(-0.5, 0.5) if i > 2 else 0.0
+        Rz = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]], np.float32)
+        Rx = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]], np.float32)
+        V = V @ (Rx @ Rz).T * np.array([rs.uniform(0.85, 1.15), rs.uniform(0.85, 1.15), rs.uniform(0.7, 1.05)], np.float32)
+        V[:, 2] -= np.percentile(V[:, 2], 4)
+        me.vertices.foreach_set('co', V.ravel()); me.update()
+        o = bpy.data.objects.new(f'rock{i}', me); link(o); ROCKS[i] = o
+    bpy.data.objects.remove(lo, do_unlink=True)
+    for i, p in ROCKS.items(): p.location = (0, 0, -5000 - i * 20)
+    return ROCKS
+
+
+def rock_mat(name='rockscan', tint=(1, 1, 1), tilak=False):
+    return cliff_mat(name, tilak)
+
+
+# ---------- helicopter (rescue airlift) ----------
+def build_heli(scale=1.0):
+    objs = import_glb('heli')
+    ms = [o for o in objs if o.type == 'MESH']
+    _fix_imported_mats(ms, False, 1.0)
+    root = bpy.data.objects.new('heli_root', None); link(root)
+    parts = {}
+    for o in ms:
+        o.parent = root
+        parts[o.name.split('.')[0]] = o
+    rot = parts.get('heli_rotor'); tail = parts.get('heli_tail')
+    # pivot rotors about their hub centres
+    for p in (rot, tail):
+        if p is None: continue
+        me = p.data; V = np.zeros(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3)
+        c = np.median(V, 0)
+        if p is rot: c[2] = V[:, 2].min()
+        me.vertices.foreach_set('co', (V - c).ravel()); me.update(); p.location = Vector(c.tolist())
+    root.scale = (scale,) * 3
+    return root, rot, tail
+
+
+def heli_pose(root, rot, tail, f, loc, yaw, pitch=0.0, roll=0.0):
+    root.location = loc
+    root.rotation_euler = (pitch, roll, yaw)
+    if rot: rot.rotation_euler = (0, 0, f * 1.9)
+    if tail: tail.rotation_euler = (f * 2.7, 0, 0)
 BUILD[SID]()
 for _m in bpy.data.materials:
     try: _m.cycles.emission_sampling = 'NONE'
