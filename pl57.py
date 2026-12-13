@@ -620,7 +620,7 @@ def sh_s04():
         orbit(c, lerp(6, 1, t), lerp(-150, -132, t), lerp(4.1, 2.95, t), tgt_off=(0, 0, lerp(0.05, 0.0, t)))
         sun_to(R, (18, lerp(-170, -160, t)))
         setv('snowthr', 0.92)
-        setv('cnino', 1.6 * eio((f - 12) / 100)); setv('nino', 1.0 * eio((f - 12) / 100) + 0.08 * math.sin(f * 0.15) * clamp((f - 110) / 20))
+        setv('cnino', 1.6 * eio((f - 20) / 50)); setv('nino', 1.0 * eio((f - 20) / 50) + 0.08 * math.sin(f * 0.15) * clamp((f - 110) / 20))
         trk('nino', f, dirll(-1, -125)); trk('peru', f, dirll(-8, -79)); trk('asia', f, dirll(5, 125))
     UPD = upd
 
