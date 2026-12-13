@@ -459,7 +459,9 @@ def india_mat():
     smx = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(sm, smx); nt.ln(tint2, smx, 2, 6); smx.inputs[7].default_value = (0.95, 0.97, 1.0, 1)
     nt.l.new(smx.outputs[2], p.inputs['Base Color'])
     tr = nt.new('ShaderNodeBsdfTransparent')
-    mx = nt.new('ShaderNodeMixShader'); nt.l.new(it.outputs['Alpha'], mx.inputs[0]); nt.ln(tr, mx, 0, 1); nt.ln(p, mx, 0, 2)
+    iav = nt.new('ShaderNodeValue', name='indA'); iav.outputs[0].default_value = 1.0
+    iam = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.l.new(it.outputs['Alpha'], iam.inputs[0]); nt.ln(iav, iam, 0, 1)
+    mx = nt.new('ShaderNodeMixShader'); nt.ln(iam, mx, 0, 0); nt.ln(tr, mx, 0, 1); nt.ln(p, mx, 0, 2)
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(mx, o)
     m.blend_method = 'HASHED'
     return m
@@ -741,7 +743,7 @@ def sh_india(kind):
             orbit(c, la, lo, dist, tgt_ll=(22.5, 80) if pb < 1 else None, tgt_r=lerp(0.6, 0.0, pb))
             sun_to(R, (lerp(40, 54, pb), lerp(70, 50, pb))); setv('snowthr', lerp(0.92, 0.18, ease((f - 150) / 40))); setv('isnow', 0.72)
             setv('indwarm', 0.55 + 0.1 * math.sin(f * 0.2)); setv('cityA', ease((f - 4) / 18) * (0.85 + 0.15 * math.sin(f * 0.35)))
-            setv('indoutA', 1 - 0.7 * pb)
+            setv('indoutA', 1 - pb); setv('indA', 1 - ease((f - 140) / 30)); setv('cityA', ease((f - 4) / 18) * (0.85 + 0.15 * math.sin(f * 0.35)) * (1 - ease((f - 140) / 25)))
             for nm, (la_, lo_) in CITIES.items(): trk(nm, f, dirll(la_, lo_, 1.003))
         for i, pl in enumerate(COLDPTS):
             for k, q in enumerate(pl): trk(f'cl{i}_{k}', f, q)
