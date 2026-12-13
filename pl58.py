@@ -1284,12 +1284,12 @@ def concrete_mat(name='concrete', col=(0.42, 0.41, 0.39)):
     return m
 
 
-def build_walls(ys=(100.0, 250.0, 1000.0), heights=(2.2, 2.4, 3.0)):
+def build_walls(ys=(100.0, 230.0, 380.0), heights=(2.2, 2.4, 3.0)):
     cm = concrete_mat(); out = []
     for k, (y0, hh) in enumerate(zip(ys, heights)):
         pts = []
         for x in np.linspace(-300, 300, 241):
-            y = y0 - 0.0006 * x * x * (1 if k < 2 else 0.4)
+            y = y0 - 0.0006 * x * x * (1 if k < 2 else 0.6)
             z = hgt(x, y)
             if z > floor_base(y) + 9: continue
             pts.append((x, y, z))
@@ -1641,7 +1641,7 @@ def sh_ice():
     R = env('ice', town=False, flood=False)
     bpy.data.objects['plinth'].hide_render = True
     ice = build_ice()
-    low_clouds(10, (-600, 600), (-800, 2600), (650, 1000), (900, 500), 0.35, 9, col=(0.95, 0.96, 0.98))
+    if os.environ.get('ICECL'): low_clouds(10, (-600, 600), (-800, 2600), (650, 1000), (900, 500), 0.35, 9, col=(0.95, 0.96, 0.98))
     c = camera(24, (1, 80000))
     def upd(f):
         campath(c, f, [(1, (150, -260, 95), (0, 30, 18), 24), (200, (60, -190, 70), (0, 10, 16), 26)], ease_all=eio, clearance=10)
@@ -1683,7 +1683,7 @@ def sh_walls():
     W = build_walls()
     c = camera(24, (1, 80000))
     def upd(f):
-        campath(c, f, [(1, (40, -330, 230), (0, 380, 0), 24), (82, (30, -300, 215), (0, 380, 0), 25)], ease_all=eio, clearance=10)
+        campath(c, f, [(1, (40, -330, 230), (0, -70, 0), 24), (82, (30, -300, 215), (0, -70, 0), 25)], ease_all=eio, clearance=10)
         trk('temple', f, T_TOP)
         for k, (o, pts) in enumerate(W):
             P = pts[len(pts) // 2]
@@ -1903,7 +1903,7 @@ def weather(kind):
     if kind in ('storm', 'grey'):
         HK[0] = 0.00012; HAZE[0] = (0.8, 0.86, 0.94)
     elif kind == 'ice':
-        HK[0] = 0.00014; HAZE[0] = (0.82, 0.88, 0.96)
+        HK[0] = 0.00007; HAZE[0] = (0.82, 0.88, 0.96)
     else:
         HK[0] = 0.00010; HAZE[0] = (0.78, 0.85, 0.95)
 
@@ -1920,7 +1920,7 @@ def env(kind='storm', town=True, town_mode='2013', temple=True, flood=False, flo
     E = float(os.environ.get('V2E', '-1.7'))
     if kind == 'storm': sky_bright(36, 200, SKYK[0], 3.2, (1.0, 0.96, 0.9), E)
     elif kind == 'grey': sky_bright(40, 210, SKYK[0], 3.3, (1.0, 0.95, 0.88), E)
-    elif kind == 'ice': sky_bright(34, 160, SKYK[0], 3.2, (1.0, 0.97, 0.93), E - 0.6)
+    elif kind == 'ice': sky_bright(34, 160, SKYK[0], 3.2, (1.0, 0.97, 0.93), E - 1.0)
     else: sky_bright(38, 215, SKYK[0], 3.4, (1.0, 0.93, 0.84), E)
     ter = build_terrain(outer=outer, town=True)
     R = {'ter': ter}
