@@ -2637,7 +2637,7 @@ def upd_day(R, t, strength=0.8, fdir=(1, -0.4, 0)):
 
 def sh_s04():
     global UPD
-    R = day_set(sun_el=7, sun_az=258, strength=0.55, sun_k=9.0)
+    R = day_set(sun_el=12, sun_az=225, strength=0.42, sun_k=11.0); R["sun"].data.color = (1.0, 0.62, 0.34)
     c = camera(26, (0.5, 12000))
     def upd(f):
         t = f / 25.0; u = eio(f / NF)
