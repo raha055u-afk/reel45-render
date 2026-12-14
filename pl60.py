@@ -1691,7 +1691,7 @@ def city(seed=11, rmin=120, rmax=1400, n=1400, night=True, exclude_box=(-105, 10
     nt.l.new(wc.outputs[2], p.inputs['Emission Color']); nt.ln(e3, p, 0, 'Emission Strength')
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
     m['smart_done'] = 1
-    if night: add_haze(m, (0.16, 0.09, 0.05), 1 / 450.0)
+    if night: add_haze(m, (0.012, 0.014, 0.02), 1 / 280.0)
     cos = []; fcs = []; cols = []
     pal = [(0.62, 0.58, 0.52), (0.7, 0.66, 0.58), (0.55, 0.48, 0.4), (0.66, 0.58, 0.4), (0.5, 0.56, 0.6), (0.68, 0.6, 0.52), (0.45, 0.42, 0.38), (0.72, 0.45, 0.35), (0.55, 0.62, 0.5)]
     k = 0
@@ -2505,6 +2505,7 @@ def storm_set(wet=1.0, city_n=1600, shr=True, lamps=True, flood=1.0, rope=True, 
     if motifs: tower_motifs(T['mats']['stone'])
     if shr and not LOW: shrines(10)
     R['city'] = city(n=city_n if not LOW else 400, night=True, sea_y=seaside)
+    if 'ground' in bpy.data.materials: add_haze(bpy.data.materials['ground'], (0.012, 0.014, 0.02), 1 / 280.0)
     if flood: floodlights(flood)
     if lamps: courtyard_lamps()
     R['lsun'] = sun(30, 0, 0.0, (0.7, 0.78, 1.0), 3.0)
@@ -2519,9 +2520,9 @@ def mast_flags():
     """a few smaller red / yellow flags tied on the chakra and mast (as offered by devotees)"""
     out = []
     spec = [((0.0, 0.3, MAST_TOP - 3.0), 1.4, 3.2, (0.7, 0.05, 0.03)), ((0.0, 0.3, MAST_TOP - 4.3), 1.1, 2.6, (0.85, 0.55, 0.03)),
-            ((0.0, 0.28, Z_CHAKRA + CHAKRA_R + 0.3), 0.9, 2.2, (0.75, 0.08, 0.04)), ((0.0, 0.28, Z_CHAKRA + 0.4), 0.7, 1.8, (0.9, 0.35, 0.03))]
+            ]
     for i, (top, h, L, col) in enumerate(spec):
-        f_ = Flag(f'mf{i}', top, (top[0], top[1], top[2] - h), L, cloth_mat(f'mf_m{i}', col), nx=34, ny=8, taper=0.85, seed=11 + i, amp=0.2)
+        f_ = Flag(f'mf{i}', top, (top[0], top[1], top[2] - h), L, cloth_mat(f'mf_m{i}', col), nx=50, ny=10, taper=0.7, seed=11 + i, amp=0.13)
         out.append(f_)
     return out
 
@@ -2780,7 +2781,7 @@ def sh_s10():
     fl = [(30, 0.7, 80), (122, 1.0, 100)]
     def upd(f):
         t = f / 25.0; u = eio(f / NF)
-        look(c, lv((3.0, -12.5, MAST_TOP - 2.6), (1.5, -10.0, MAST_TOP - 1.9), u), lv((-2.2, 0.3, MAST_TOP - 1.8), (-2.6, 0.3, MAST_TOP - 1.6), u))
+        look(c, lv((3.0, -12.0, MAST_TOP - 6.0), (1.5, -9.8, MAST_TOP - 5.0), u), lv((-2.2, 0.3, MAST_TOP - 0.6), (-2.6, 0.3, MAST_TOP - 0.4), u))
         upd_storm(R, f, t, fl, 1.5, rain, c, wind=(9.0, 2.0))
         setv('cloudt', t * 0.09)
     UPD = upd
