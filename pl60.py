@@ -1981,7 +1981,7 @@ def bolt_obj(name, top, bot, seed=3, gen=7, width=0.9):
 
 # ---------------------------------------------------------------- 3D rain streaks around the camera
 class Rain:
-    def __init__(self, n=14000, box=(36.0, 36.0, 28.0), speed=9.5, length=0.6, width=0.005, seed=1, emit=0.9, alpha=0.4, near=0.6):
+    def __init__(self, n=9000, box=(36.0, 36.0, 28.0), speed=9.5, length=1.1, width=0.0032, seed=1, emit=0.5, alpha=0.32, near=0.6):
         rnd = np.random.default_rng(seed)
         self.n = n; self.box = np.array(box, np.float32); self.speed = speed; self.len = length; self.wid = width
         self.p0 = rnd.random((n, 3)).astype(np.float32) * self.box
@@ -1990,13 +1990,16 @@ class Rain:
         m, nt = mat_new('NOEM_rain')
         tc = nt.new('ShaderNodeTexCoord'); sp = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tc.outputs['UV'], sp.inputs[0])
         g = nt.new('ShaderNodeMath', operation='PINGPONG', i_1=0.5); nt.ln(sp, g, 1, 0)
-        g2 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=2.0); nt.ln(g, g2)
+        g2a = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=2.0); nt.ln(g, g2a)
+        gx = nt.new('ShaderNodeMath', operation='PINGPONG', i_1=0.5); nt.ln(sp, gx, 0, 0)
+        gx2 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=2.0); nt.ln(gx, gx2)
+        g2 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(g2a, g2); nt.ln(gx2, g2, 0, 1)
         av = nt.new('ShaderNodeValue', name='rainA'); av.outputs[0].default_value = alpha
         g3 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(g2, g3); nt.ln(av, g3, 0, 1)
         ev = nt.new('ShaderNodeValue', name='rainE'); ev.outputs[0].default_value = emit
         em = nt.new('ShaderNodeEmission'); em.inputs['Color'].default_value = (0.78, 0.84, 0.95, 1); nt.ln(ev, em, 0, 'Strength')
         gl = nt.new('ShaderNodeBsdfGlossy', i_Roughness=0.15)
-        ad = nt.new('ShaderNodeAddShader'); nt.ln(em, ad, 0, 0); nt.ln(gl, ad, 0, 1)
+        ad = nt.new('ShaderNodeMixShader', i_0=0.15); nt.ln(em, ad, 0, 1); nt.ln(gl, ad, 0, 2)
         tr = nt.new('ShaderNodeBsdfTransparent')
         mx = nt.new('ShaderNodeMixShader'); nt.ln(g3, mx); nt.ln(tr, mx, 0, 1); nt.ln(ad, mx, 0, 2)
         o = nt.new('ShaderNodeOutputMaterial'); nt.ln(mx, o)
@@ -2014,7 +2017,7 @@ class Rain:
         self.near = near
 
     def update(self, t, cam, wind=(4.0, 0.0), fwd=14.0):
-        cm = cam.matrix_world; cp = np.array(cm.translation, np.float32)
+        cm = cam.matrix_basis.copy() if cam.parent is None else cam.matrix_world; cp = np.array(cm.translation, np.float32)
         fw = np.array((cm.to_3x3() @ Vector((0, 0, -1))).normalized(), np.float32)
         centre = cp + fw * fwd
         vel = np.array([wind[0], wind[1], -self.speed], np.float32)
@@ -2027,7 +2030,7 @@ class Rain:
         view = P - cp[None, :]
         side = np.cross(np.broadcast_to(d, view.shape), view); side /= (np.linalg.norm(side, axis=1, keepdims=True) + 1e-6)
         dist = np.linalg.norm(view, axis=1)
-        w = (self.wid * self.wj * np.clip(dist / 6.0, 0.5, 3.0))[:, None]
+        w = (self.wid * self.wj * np.clip(dist / 6.0, 0.6, 1.5))[:, None]
         # hide drops behind / too close to camera
         behind = (view @ fw) < self.near
         w[behind] = 0.0
@@ -2549,7 +2552,7 @@ def sh_s01():
     global UPD
     R = storm_set()
     c = camera(20, (0.2, 9000))
-    rain = Rain(n=18000)
+    rain = Rain(n=10000)
     bolt = bolt_obj('bolt1', (-260, 760, 900), (-200, 700, 0), 5, 7, 1.6)
     fl = [(16, 1.0, 120), (104, 0.85, 100)]
     def upd(f):
@@ -2594,7 +2597,7 @@ def sh_s03():
     spots = [(rnd.uniform(-260, 260), rnd.uniform(-420, -395), 0) for _ in range(24)] + [(rnd.uniform(-60, 140), rnd.uniform(-405, -380), 0) for _ in range(10)]
     pv = palms(spots, 0.5)
     c = camera(24, (0.3, 12000))
-    rain = Rain(n=14000, box=(44, 44, 30))
+    rain = Rain(n=12000, box=(44, 44, 30))
     bolt = bolt_obj('bolt3', (420, 900, 900), (380, 860, 0), 9, 7, 2.2)
     fl = [(56, 0.32, 95), (150, 0.28, 70)]
     def upd(f):
@@ -2634,7 +2637,7 @@ def upd_day(R, t, strength=0.8, fdir=(1, -0.4, 0)):
 
 def sh_s04():
     global UPD
-    R = day_set()
+    R = day_set(sun_el=7, sun_az=258, strength=0.55, sun_k=9.0)
     c = camera(26, (0.5, 12000))
     def upd(f):
         t = f / 25.0; u = eio(f / NF)
@@ -2696,7 +2699,7 @@ def sh_s07():
     rnd = random.Random(7)
     pv = palms([(rnd.uniform(26, 44), rnd.uniform(-70, 20), 0) for _ in range(6)] + [(rnd.uniform(-44, -26), rnd.uniform(-70, 20), 0) for _ in range(6)], 0.36)
     c = camera(20, (0.1, 9000))
-    rain = Rain(n=22000, box=(30, 30, 24), length=0.7)
+    rain = Rain(n=12000, box=(30, 30, 24), length=0.7)
     bolt = bolt_obj('bolt7', (-380, 820, 900), (-330, 760, 0), 13, 7, 1.8)
     fl = [(92, 1.0, 110)]
     def upd(f):
@@ -2717,7 +2720,7 @@ def sh_s08():
         dy = diya_lamp(f'dy{i}', (0, 0, 0), 1.6, 1.4, 160)
         svs.append((sv, bpy.data.objects[sv['arm']], dy, z0, xo, ph))
     c = camera(18, (0.2, 9000))
-    rain = Rain(n=18000)
+    rain = Rain(n=10000)
     bolt = bolt_obj('bolt8', (300, 800, 900), (260, 760, 0), 21, 7, 1.8)
     fl = [(18, 0.9, 70), (128, 1.0, 85)]
     def upd(f):
@@ -2746,7 +2749,7 @@ def sh_s09():
     arm2 = bpy.data.objects[sv2['arm']]
     dy = diya_lamp('dyB', (0, 0, 0), 1.6, 1.4, 220)
     c = camera(26, (0.1, 9000))
-    rain = Rain(n=16000)
+    rain = Rain(n=9500)
     fl = [(40, 0.8, 60), (140, 0.9, 90)]
     def upd(f):
         t = f / 25.0; u = eio(f / NF)
@@ -2773,7 +2776,7 @@ def sh_s10():
     global UPD
     R = storm_set(shr=False)
     c = camera(30, (0.1, 9000))
-    rain = Rain(n=20000, speed=8.0, length=0.9)
+    rain = Rain(n=11000, speed=8.0, length=1.2)
     fl = [(30, 0.7, 80), (122, 1.0, 100)]
     def upd(f):
         t = f / 25.0; u = eio(f / NF)
@@ -2788,7 +2791,7 @@ def sh_s11():
     global UPD
     R = storm_set()
     c = camera(24, (0.2, 9000))
-    rain = Rain(n=16000)
+    rain = Rain(n=9500)
     bolt = bolt_obj('bolt11', (-500, -700, 900), (-450, -640, 0), 31, 7, 2.0)
     fl = [(38, 1.0, -120), (118, 0.7, 60)]
     def upd(f):
@@ -2833,7 +2836,7 @@ def sh_s13():
     arms = [bpy.data.objects[sv['arm']], bpy.data.objects[sv2['arm']]]
     hd = [diya_lamp('dyh0', (0, 0, 0), 1.6, 1.5, 240), diya_lamp('dyh1', (0, 0, 0), 1.6, 1.5, 240)]
     c = camera(28, (0.1, 9000))
-    rain = Rain(n=17000)
+    rain = Rain(n=10000)
     bolt = bolt_obj('bolt13', (450, 820, 900), (400, 760, 0), 41, 7, 2.0)
     fl = [(98, 1.0, 70)]
     def upd(f):
