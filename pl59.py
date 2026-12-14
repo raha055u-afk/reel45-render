@@ -800,6 +800,179 @@ def cam_bg(col=(0.004, 0.007, 0.016)):
     mx = nt.new('ShaderNodeMixShader'); nt.l.new(lp.outputs['Is Camera Ray'], mx.inputs[0]); nt.l.new(src, mx.inputs[1]); nt.ln(cb, mx, 0, 2)
     nt.l.new(mx.outputs[0], o.inputs['Surface'])
 
+# ======================================================================= fully-3D environments (no photo plates)
+from mathutils import noise as mnoise
+SKY = {}
+
+
+def sky_world(elev=5.0, rot=245.0, strength=1.0, air=1.0, dust=0.9, ozone=3.0, alt=200, tint=(1.0, 0.9, 0.8), name='W'):
+    w = bpy.data.worlds.new(name); S.world = w; w.use_nodes = True
+    nt = NT(w); bg = nt.n['Background']
+    sk = nt.new('ShaderNodeTexSky'); sk.sky_type = 'NISHITA'
+    sk.sun_elevation = math.radians(elev); sk.sun_rotation = math.radians(rot)
+    sk.air_density = air; sk.dust_density = dust; sk.ozone_density = ozone; sk.altitude = alt
+    sk.sun_disc = True; sk.sun_size = math.radians(1.2); sk.sun_intensity = 0.35
+    tn = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', i_0=1.0); tn.inputs[7].default_value = (*tint, 1)
+    nt.l.new(sk.outputs[0], tn.inputs[6]); nt.l.new(tn.outputs[2], bg.inputs[0])
+    bg.inputs[1].default_value = strength
+    SKY.update(node=sk, bg=bg, elev=elev, rot=rot)
+    w.cycles.sampling_method = 'MANUAL'; w.cycles.sample_map_resolution = 1024
+    return w
+
+
+def sun_dir_vec(elev, rot):
+    e = math.radians(elev); r = math.radians(rot)
+    return Vector((math.sin(r) * math.cos(e), math.cos(r) * math.cos(e), math.sin(e)))
+
+
+def sun_lamp(elev, rot, strength=4.0, col=(1.0, 0.72, 0.45), angle=0.6):
+    l = bpy.data.lights.new('Sun', 'SUN'); l.energy = strength; l.color = col; l.angle = math.radians(angle)
+    o = link(bpy.data.objects.new('Sun', l))
+    o.rotation_euler = (-sun_dir_vec(elev, rot)).to_track_quat('-Z', 'Y').to_euler()
+    return o
+
+
+def _disp(ob, scale, strength, depth=2, seed=0):
+    tx = bpy.data.textures.new(f'cl{scale}', 'CLOUDS'); tx.noise_scale = scale; tx.noise_depth = depth; tx.noise_basis = 'ORIGINAL_PERLIN'
+    md = ob.modifiers.new(f'd{scale}', 'DISPLACE'); md.texture = tx; md.strength = strength; md.texture_coords = 'GLOBAL'; md.mid_level = 0.55
+    return md
+
+
+def cloud_mat(haze_col=(0.98, 0.78, 0.62), k=1 / 26000.0):
+    m, nt = mat_new('NOEM_cloud')
+    ao = nt.new('ShaderNodeAmbientOcclusion', i_Distance=160.0); ao.samples = 8
+    pw = nt.new('ShaderNodeMath', operation='POWER', i_1=1.6); nt.l.new(ao.outputs['AO'], pw.inputs[0])
+    mx = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(pw, mx); mx.inputs[6].default_value = (0.52, 0.57, 0.68, 1); mx.inputs[7].default_value = (1.0, 0.99, 0.97, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=1.0); nt.l.new(mx.outputs[2], p.inputs['Base Color'])
+    p.inputs['Subsurface Weight'].default_value = 0.15; p.inputs['Subsurface Scale'].default_value = 12.0
+    p.inputs['Specular IOR Level'].default_value = 0.0
+    tc = nt.new('ShaderNodeTexCoord'); nz = nt.new('ShaderNodeTexNoise', i_Scale=0.06, i_Detail=10.0, i_Roughness=0.62)
+    nt.l.new(tc.outputs['Object'], nz.inputs['Vector'])
+    bp = nt.new('ShaderNodeBump', i_Strength=0.55, i_Distance=6.0); nt.l.new(nz.outputs[0], bp.inputs['Height']); nt.ln(bp, p, 0, 'Normal')
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
+    add_haze(m, haze_col, k, 1.0)
+    return m
+
+
+def cloud_deck(z=-900.0, cx=0.0, cy=0.0, haze_col=(0.98, 0.78, 0.62), hk=1 / 26000.0):
+    m = cloud_mat(haze_col, hk)
+    res = 520 if not LOW else 200
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=res, y_subdivisions=res, size=14000, location=(cx, cy, z))
+    near = bpy.context.object; near.name = 'clouds_near'
+    _disp(near, 700, 420); _disp(near, 180, 150); _disp(near, 45, 40, 3); _disp(near, 12, 8, 2)
+    near.data.materials.append(m)
+    for p in near.data.polygons: p.use_smooth = True
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=260, y_subdivisions=260, size=140000, location=(cx, cy, z - 60))
+    far = bpy.context.object; far.name = 'clouds_far'
+    _disp(far, 900, 380); _disp(far, 260, 120)
+    far.data.materials.append(m)
+    for p in far.data.polygons: p.use_smooth = True
+    for o in (near, far): o.visible_shadow = True
+    return near, far
+
+
+# ----------------------------------------------------------------------- refinery (S04 background)
+def refinery_bg(seed=4):
+    rnd = random.Random(seed)
+    conc = tex_mat('rconc', 'concrete_floor_worn_001', 0.08, tint=(0.1, 0.095, 0.095), rough_mul=1.3)
+    g = plane('rground', 6000, 6000, (0, 0, -0.02), mat=conc)
+    stl = principled_mat('rsteel', (0.2, 0.2, 0.21), 0.42, 0.85)
+    dk = principled_mat('rdark', (0.12, 0.12, 0.13), 0.55, 0.7)
+    tankm = principled_mat('rtank', (0.3, 0.3, 0.29), 0.5, 0.3)
+    lamp = glow_mat('NOEM_sodium', (1.0, 0.58, 0.22), 28.0)
+    whl = glow_mat('NOEM_whl', (1.0, 0.92, 0.8), 22.0)
+    lamps = []
+    # distillation columns / reactors (clustered)
+    for k in range(60):
+        x = rnd.uniform(-260, 260); y = rnd.uniform(45, 520)
+        if abs(x) < 25 and y < 70: continue
+        r = rnd.uniform(1.2, 3.4); h = rnd.uniform(18, 58)
+        cyl(f'rc{k}', r, h, (x, y, h / 2), stl if k % 3 else dk, 20)
+        lathe(f'rcd{k}', [(r, h), (r * 0.6, h + r * 0.5), (0.01, h + r * 0.7)], 16, stl, cap_bot=False).location = (x, y, 0)
+        for z in np.arange(6, h, rnd.uniform(5, 8)):
+            lathe(f'rpl{k}_{z:.0f}', [(r, z), (r + 1.2, z), (r + 1.2, z + 0.15)], 16, dk, cap_bot=False).location = (x, y, 0)
+            for q in range(3):
+                a = rnd.uniform(0, math.tau); lamps.append(((x + (r + 1.1) * math.cos(a), y + (r + 1.1) * math.sin(a), z + 0.8), lamp))
+        if rnd.random() < 0.4: lamps.append(((x, y, h + r * 0.8), glow_mat('NOEM_red', (1, 0.05, 0.02), 30.0)))
+    # storage tanks
+    for k in range(22):
+        x = rnd.choice((-1, 1)) * rnd.uniform(120, 420); y = rnd.uniform(150, 700)
+        r = rnd.uniform(10, 22); h = rnd.uniform(10, 16)
+        cyl(f'rt{k}', r, h, (x, y, h / 2), tankm, 48)
+        for q in range(4):
+            a = q * math.pi / 2 + 0.3; lamps.append(((x + r * math.cos(a), y + r * math.sin(a), h + 0.5), whl))
+    # pipe racks (long lattice with pipes)
+    for k in range(10):
+        x0 = rnd.uniform(-250, 150); y = rnd.uniform(60, 400); L = rnd.uniform(80, 200); z = rnd.uniform(6, 10)
+        box(f'rk{k}', (L, 6, 0.4), (x0 + L / 2, y, z), dk)
+        for q in range(int(L / 8)):
+            box(f'rkp{k}_{q}', (0.4, 6, z), (x0 + q * 8, y, z / 2), dk)
+            if q % 2 == 0: lamps.append(((x0 + q * 8, y - 3.2, z - 0.4), lamp))
+        for p_ in range(5):
+            cyl(f'rkpipe{k}_{p_}', 0.35, L, (x0 + L / 2, y - 2.4 + p_ * 1.2, z + 0.55), stl, 10, rot=(0, 90, 0))
+    # flare stack
+    fx, fy = -95, 330
+    cyl('flare', 1.4, 92, (fx, fy, 46), dk, 16)
+    fm = principled_mat('NOEM_flame', (1, 0.4, 0.05), 0.5, 0.0, emit=(1.0, 0.32, 0.03), es=4.0)
+    fl = sph('flareflame', 2.4, (fx, fy, 95.5), fm, 3); fl.scale = (1, 1, 2.2); fl.visible_shadow = False
+    point('flareL', (fx, fy, 100), 8.0e5, (1.0, 0.5, 0.15), 3.0)
+    # lamp instances (shared mesh)
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.35); proto = bpy.context.object; proto.name = 'lampproto'
+    me = proto.data; bpy.data.objects.remove(proto)
+    meshes = {}
+    for i, (p, mm) in enumerate(lamps):
+        if mm.name not in meshes:
+            m2 = me.copy(); m2.materials.append(mm); meshes[mm.name] = m2
+        o = link(bpy.data.objects.new(f'lp{i}', meshes[mm.name])); o.location = p
+        o.visible_shadow = False
+    # warm area glow from the plant onto the column
+    haze_all_k((0.16, 0.11, 0.12), 1 / 1100.0, exclude=('NOEM_flame', 'NOEM_sodium', 'NOEM_whl', 'NOEM_red'))
+    return fl
+
+
+def haze_all_k(col, k, exclude=()):
+    for m in list(bpy.data.materials):
+        if m.name.startswith(exclude) or not m.node_tree: continue
+        if any(n.name == 'haze' for n in m.node_tree.nodes): continue
+        add_haze(m, col, k, 1.0)
+
+
+# ----------------------------------------------------------------------- airport apron (S09)
+def apron_env():
+    conc = tex_mat('aconc', 'concrete_floor_worn_001', 0.12, tint=(0.5, 0.5, 0.52), rough_mul=0.28, nrm=0.6)
+    plane('aground', 4000, 4000, (0, 0, 0), mat=conc)
+    yel = principled_mat('ayel', (0.85, 0.6, 0.05), 0.35, 0.0)
+    for x0 in (-3.0, 3.0):
+        pts = [(x0 + 18 * math.sin(u * 1.2), -120 + 240 * u, 0.012) for u in np.linspace(0, 1, 60)]
+        o = curve_obj(f'taxi{x0}', pts, 0.13, yel, sides=6); o.scale.z = 0.08
+    pts = [(-200 + 400 * u, -20 - 6 * math.sin(u * 3), 0.012) for u in np.linspace(0, 1, 80)]
+    o = curve_obj('taxiX', pts, 0.13, yel, sides=6); o.scale.z = 0.08
+    # terminal building with lit glass facade
+    tm, nt = mat_new('NOEM_term')
+    tc = nt.new('ShaderNodeTexCoord'); br = nt.new('ShaderNodeTexBrick', i_Scale=1.0)
+    br.inputs['Mortar Size'].default_value = 0.08; br.inputs['Brick Width'].default_value = 4.0; br.inputs['Row Height'].default_value = 3.6
+    br.inputs['Color1'].default_value = (1.0, 0.78, 0.48, 1); br.inputs['Color2'].default_value = (0.75, 0.62, 0.45, 1); br.inputs['Mortar'].default_value = (0.02, 0.02, 0.025, 1)
+    nt.l.new(tc.outputs['Object'], br.inputs['Vector'])
+    e = nt.new('ShaderNodeEmission', i_Strength=4.0); nt.l.new(br.outputs['Color'], e.inputs['Color'])
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.05, i_Metallic=0.6); p.inputs['Base Color'].default_value = (0.1, 0.12, 0.15, 1)
+    ad = nt.new('ShaderNodeAddShader'); nt.ln(e, ad); nt.ln(p, ad, 0, 1)
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(ad, o)
+    box('terminal', (420, 30, 18), (40, 240, 9), tm)
+    box('termroof', (440, 46, 2.5), (40, 236, 19.2), principled_mat('roofm', (0.55, 0.56, 0.58), 0.4, 0.8))
+    for k in range(6):
+        box(f'jet{k}', (3.5, 26, 3.5), (-120 + 60 * k, 214, 5.5), principled_mat('jetb', (0.6, 0.6, 0.62), 0.4, 0.6))
+    # light masts
+    lh = glow_mat('NOEM_mast', (1.0, 0.85, 0.6), 60.0)
+    for k, (x, y) in enumerate(((-70, 60), (70, 40), (-160, 140), (170, 150), (0, 170))):
+        cyl(f'mast{k}', 0.4, 32, (x, y, 16), principled_mat('mastm', (0.5, 0.5, 0.5), 0.5, 0.8), 10)
+        hd = box(f'mhead{k}', (5, 1.2, 1.6), (x, y, 32), lh); hd.visible_shadow = False
+        spot(f'mspot{k}', (x, y, 31), (x * 0.3, y * 0.3 - 20, 0), 1.6e5, (1.0, 0.82, 0.55), 70, 0.8, 1.0)
+    # distant runway / taxi edge lights
+    bl = glow_mat('NOEM_edge', (0.25, 0.45, 1.0), 40.0)
+    for k in range(40):
+        sph(f'edge{k}', 0.25, (-400 + 20 * k, 120, 0.4), bl, 1).visible_shadow = False
+    haze_all_k((0.32, 0.36, 0.5), 1 / 1400.0, exclude=('NOEM_term', 'NOEM_mast', 'NOEM_edge'))
+
 # ======================================================================= ROOM (S01, S06, S15)
 KERO = (0.12, 0.45, 1.0)
 
@@ -966,22 +1139,48 @@ def sun_from(d, strength=4.0, col=(1, 0.8, 0.6), angle=1.0):
     return o
 
 
-TRANSP |= {'S02', 'S09', 'S10', 'S04'}
+
+
+def contrail_mat():
+    m, nt = mat_new('NOEM_contrail')
+    tc = nt.new('ShaderNodeTexCoord'); sep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tc.outputs['UV'], sep.inputs[0])
+    fade = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=1.0, i_3=0.0, i_4=0.75); nt.l.new(sep.outputs[0], fade.inputs[0])
+    lw = nt.new('ShaderNodeLayerWeight', i_Blend=0.45); fr = nt.new('ShaderNodeMath', operation='SUBTRACT', i_0=1.0); nt.l.new(lw.outputs['Facing'], fr.inputs[1])
+    a = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(fade, a); nt.ln(fr, a, 0, 1)
+    d = nt.new('ShaderNodeBsdfDiffuse'); d.inputs['Color'].default_value = (1, 0.97, 0.94, 1)
+    tr = nt.new('ShaderNodeBsdfTransparent'); mx = nt.new('ShaderNodeMixShader'); nt.ln(a, mx); nt.ln(tr, mx, 0, 1); nt.ln(d, mx, 0, 2)
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(mx, o); m.blend_method = 'BLEND'
+    return m
 
 
 def sh_s02():
     global UPD
     P = airliner()
-    world_hdr('kloppenheim_02', 0.55, 40)
-    sun_from((-1.0, -0.55, 0.12), 4.5, (1.0, 0.72, 0.45), 0.8)
-    c = camera(32, (0.1, 3000))
+    sky_world(2.0, 282, 0.32, 1.0, 3.0, 3.0, alt=10500, tint=(1.0, 0.92, 0.85))
+    sun_lamp(2.0, 282, 4.5, (1.0, 0.62, 0.35), 0.8)
+    cloud_deck(-520, haze_col=(0.80, 0.86, 0.97), hk=1 / 9000.0)
+    # contrails from both engines, trailing behind (+y)
+    cm = contrail_mat()
+    for sx in (1, -1):
+        e = P['eng'].copy(); e.x *= sx if sx < 0 else 1
+        e.x = abs(P['eng'].x) * sx
+        pts = [(e.x * (1 + 0.15 * u), e.y + 6 + 900 * u, e.z + 0.3 - 4 * u) for u in np.linspace(0, 1, 60)]
+        tr = curve_obj(f'contrail{sx}', pts, 1.0, cm, sides=16)
+        # taper: thin near engine, wide far away
+        me = tr.data
+        for v in me.vertices:
+            u = clamp((v.co.y - e.y - 6) / 900)
+            ctr = Vector((e.x * (1 + 0.15 * u), e.y + 6 + 900 * u, e.z + 0.3 - 4 * u))
+            v.co = ctr + (v.co - ctr) * (0.25 + 9.0 * u ** 0.8)
+        tr.parent = P['root']; tr.visible_shadow = False
+    c = camera(30, (0.1, 150000))
     def upd(f):
         t = eio((f - 1) / (NF - 1))
-        bpy.context.view_layer.update()
         P['root'].location = Vector((0, 0, 0.35 * math.sin(f * 0.05)))
         P['root'].rotation_euler = (math.radians(0.6 * math.sin(f * 0.04)), math.radians(1.2 * math.sin(f * 0.03 + 1)), 0)
-        loc = lv((48, 44, 6.5), (60, 8, 3.0), t)
-        tgt = lv((0, -2, -4.5), (0, -8, -5.5), t)
+        # low angle: camera below & beside the jet, looking up at it ("sir ke upar")
+        loc = lv((40, 70, -9), (52, 10, -6), t)
+        tgt = lv((0, -2, 2), (2, -2, 1), t)
         look(c, loc, tgt)
         set_em('NOEM_ns', 400.0 if f % 25 in (0, 1) else 0.0)
         bpy.context.view_layer.update()
@@ -992,13 +1191,13 @@ def sh_s02():
 def sh_s09():
     global UPD
     P = airliner(gear_ground=True, yaw=-35)
-    shadow_catcher('ground', 400, 400)
-    world_hdr('kloppenheim_02', 0.4, 200)
-    sun_from((0.6, -1.0, 0.18), 1.2, (1.0, 0.7, 0.45), 2.0)
+    sky_world(1.2, 333, 0.22, 1.0, 2.5, 3.0, tint=(0.9, 0.9, 1.0))
+    sun_lamp(1.2, 333, 1.0, (1.0, 0.6, 0.35), 2.0)
+    apron_env()
     area('flood', (-30, -40, 25), (0, 0, 3), 5000, (1.0, 0.8, 0.55), 6)
     jc = import_gltf(f'{A}/ph/metal_jerrycan/metal_jerrycan.gltf', (0, 0, 0), (0, 0, 35), 1.0, 'jcan')
     recolor(jc, None, hue=0.12)
-    c = camera(30, (0.05, 3000))
+    c = camera(30, (0.05, 8000))
     def upd(f):
         t = eio((f - 1) / (NF - 1))
         loc = lv((-3.0, -42, 1.3), (-2.0, -38.5, 1.25), t)
@@ -1014,14 +1213,15 @@ def sh_s09():
 def sh_s10():
     global UPD
     P = airliner()
-    world_hdr('kloppenheim_02', 0.45, 40)
-    sun_from((-1.0, -0.4, 0.1), 3.0, (0.85, 0.9, 1.0), 0.8)
+    sky_world(2.5, 282, 0.3, 1.0, 2.5, 3.0, alt=10500, tint=(0.95, 0.95, 1.0))
+    sun_lamp(2.5, 282, 3.5, (1.0, 0.75, 0.55), 0.8)
+    cloud_deck(-1400, haze_col=(0.82, 0.87, 0.97), hk=1 / 6000.0)
     # ice crystals streaming past the wing
     icem = principled_mat('ice', (0.9, 0.95, 1.0), 0.05, 0.0, emit=(0.7, 0.85, 1.0), es=0.6)
     rnd = random.Random(5); ice = []
     for k in range(90):
         o = sph(f'ice{k}', rnd.uniform(0.008, 0.02), (0, 0, 0), icem, 1); o.scale = (1, 4.0, 1); ice.append((o, rnd.random(), rnd.uniform(1.5, 16), rnd.uniform(-1.5, 3.5)))
-    c = camera(24, (0.05, 3000))
+    c = camera(24, (0.05, 150000))
     def upd(f):
         t = eio((f - 1) / (NF - 1))
         eng = lw(P, 'eng'); tip = lw(P, 'tipL')
@@ -1130,7 +1330,7 @@ def sh_s04():
     md = sh.modifiers.new('sol', 'SOLIDIFY'); md.thickness = 0.12; md.offset = 1
     sh.data.materials.append(inner); md.material_offset = 1
     # cut-edge glow trim
-    trimm = glow_mat('NOEM_trim', (1.0, 0.65, 0.3), 3.0)
+    trimm = glow_mat('NOEM_trim', (1.0, 0.6, 0.25), 0.9)
     for a in (a0, a1):
         o = box('trim', (0.05, 0.05, HC), (RC * math.cos(a), RC * math.sin(a), HC / 2), trimm); o.visible_shadow = False
     dome = lathe('dome', [(RC, HC), (RC * 0.92, HC + 0.9), (RC * 0.6, HC + 1.6), (0.01, HC + 1.9)], 64, steel, cap_bot=False)
@@ -1158,7 +1358,7 @@ def sh_s04():
                 p = lathe(f'pool{k}', [(0.01, z + 0.08), (RC - 0.07, z + 0.08), (RC - 0.07, z + 0.24), (0.01, z + 0.24)], 64, m, cap_bot=False, cap_top=True)
                 pools.append((p, m, nm, col))
     # crude in sump, glowing hot
-    sump = principled_mat('NOEM_sump', (0.25, 0.08, 0.02), 0.1, 0.0, emit=(1.0, 0.3, 0.05), es=3.0)
+    sump = principled_mat('NOEM_sump', (0.25, 0.08, 0.02), 0.1, 0.0, emit=(1.0, 0.3, 0.05), es=0.35)
     lathe('sump', [(0.01, 0.3), (RC - 0.08, 0.3), (RC - 0.08, 1.8), (0.01, 1.8)], 64, sump, cap_bot=False, cap_top=True)
     # vapour bubbles rising
     vm = glow_mat('NOEM_vap', (1.0, 0.8, 0.55), 2.5)
@@ -1177,16 +1377,18 @@ def sh_s04():
         curve_obj(f'flow_{nm}', pts, 0.34, fm, sides=20)
         draws[nm] = Vector((RC + 2.0, 0.6, z + 0.5))
     # furnace feed at base
-    furn = box('furnace', (5, 4, 6), (-9, 3, 3), principled_mat('furn', (0.3, 0.3, 0.32), 0.5, 0.8))
+    furn = box('furnace', (5, 4, 6), (-9, 3, 3), principled_mat('furn', (0.08, 0.08, 0.085), 0.5, 0.8))
+    box('furnwin', (1.6, 0.05, 0.8), (-9, 0.98, 1.6), principled_mat('NOEM_fw', (0.1, 0.03, 0.0), 0.5, 0.0, emit=(1.0, 0.3, 0.05), es=3.0))
     curve_obj('feed', [(-6.5, 3, 2.0), (-4, 1.5, 2.0), (-RC, 0.6, 2.0)], 0.4, steel, sides=20)
     curve_obj('feedflow', [(-6.5, 3, 2.0), (-4, 1.5, 2.0), (-RC, 0.6, 2.0)], 0.42, flow_mat('NOEM_flow_feed', (1.0, 0.35, 0.05), 10.0, 'ph_feed', 'fa_feed'), sides=20)
     # lighting: dusk refinery
-    world_hdr('kloppenheim_02', 0.6, 250)
-    sun_from((-1.0, 0.6, 0.12), 1.6, (1.0, 0.55, 0.3), 2.0)
+    sky_world(0.6, 20, 0.25, 1.2, 3.0, 4.0, tint=(1.0, 0.85, 0.85))
+    sun_lamp(0.6, 20, 1.2, (1.0, 0.5, 0.25), 2.0)
+    refinery_bg()
     point('inL1', (0, 0.5, 12), 40, (1.0, 0.75, 0.5), 0.5)
     point('inL2', (0, 0.5, 24), 40, (1.0, 0.8, 0.6), 0.5)
     area('key', (-14, -20, 20), (0, 0, 15), 9000, (1.0, 0.72, 0.45), 8)
-    c = camera(35, (0.1, 2000))
+    c = camera(35, (0.1, 20000))
     zP, zK, zD = [3.0 + (rg[0] + 2) * 1.95 for _, _, rg in FRAC][::-1]  # petrol, kero, diesel
     def upd(f):
         # camera path: wide -> petrol (f45-60) -> diesel (f80-95) -> kerosene (f115+)
@@ -1199,8 +1401,8 @@ def sh_s04():
         hi = {'petrol': env1(f, 46, 999), 'diesel': env1(f, 82, 999), 'kero': env1(f, 120, 999)}
         for p, m, nm, col in pools:
             pb = [n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'][0]
-            base = 1.2 if f < 40 else 0.7
-            pb.inputs['Emission Strength'].default_value = base + (3.0 if nm == 'kero' else 2.0) * hi[nm] * (1 if f < 120 or nm == 'kero' else 0.4)
+            base = 0.7 if f < 40 else 0.35
+            pb.inputs['Emission Strength'].default_value = base + (1.6 if nm == 'kero' else 1.1) * hi[nm] * (1 if f < 120 or nm == 'kero' else 0.4)
         for nm in ('petrol', 'kero', 'diesel', 'feed'):
             setv(f'ph_{nm}', f * 0.02); setv(f'fa_{nm}', 1.0 if nm == 'feed' else clamp(0.15 + hi[nm]))
         for o, x, y, ph, sp in vap:
