@@ -1210,7 +1210,7 @@ def sh_s06():
         look(c, loc, (0.35, 0.55, 1.0))
         dof(c, (Vector((0.35, 0.55, 1.0)) - Vector(loc)).length, 4.0)
         on = 0.0 if f < 37 else (0.35 if f in (37, 38, 41) else (0.0 if f in (39, 40) else 1.0))
-        R['bulbL'].data.energy = 22.0 * on
+        R['bulbL'].data.energy = 95.0 * on
         set_em('NOEM_fil', 180.0 * on)
         set_flame(R, f, 1.0 - ease((f - 44) / 14))
         trk('lpg', f, Vector((0.95, 0.35, 0.72))); trk('bulb', f, R['bc'])
