@@ -973,6 +973,143 @@ def apron_env():
         sph(f'edge{k}', 0.25, (-400 + 20 * k, 120, 0.4), bl, 1).visible_shadow = False
     haze_all_k((0.32, 0.36, 0.5), 1 / 1400.0, exclude=('NOEM_term', 'NOEM_mast', 'NOEM_edge'))
 
+# ======================================================================= SMART MATERIALS (Substance-Painter-style layer stack, procedural in Cycles)
+# Follows the substance-painter skill workflow: mesh-map masks (AO/cavity, curvature/edge) drive layered
+# fills (dirt, dust, edge wear, roughness breakup, micro-normal), colour roles respected
+# (base colour sRGB, data maps Non-Color), applied per texture set (= Blender material).
+import re as _re, collections
+
+SMART_SKIP = _re.compile(r'(NOEM|glass|liquid|cloud|haze|contrail|ice|water|kero|atf|fuel|flame|frost|sky|earth|globe|ocean|atm|land|arc|hud|text|label|lens|screen|glow|bulb|wick|dye|blue|smoke|steam|shadow_catch|vial|bottle_liq|india|atom|bond|mol|catal|sulf|h2|hydro|pin|marker|ring)', _re.I)
+SMART_CLEANSET = set()
+
+# preset per class: dirt amount, dust, edge wear, roughness variation, micro bump, AO distance, bevel radius
+SMART_PRESETS = {
+    'metal':    dict(dirt=0.55, dust=0.25, wear=0.55, rvar=0.30, bump=0.06, aod=0.35, bev=0.012),
+    'painted':  dict(dirt=0.50, dust=0.30, wear=0.70, rvar=0.25, bump=0.05, aod=0.30, bev=0.010),
+    'surface':  dict(dirt=0.45, dust=0.35, wear=0.00, rvar=0.20, bump=0.04, aod=0.50, bev=0.000),
+    'prop':     dict(dirt=0.30, dust=0.18, wear=0.25, rvar=0.15, bump=0.03, aod=0.12, bev=0.006),
+    'clean':    dict(dirt=0.12, dust=0.00, wear=0.00, rvar=0.10, bump=0.015, aod=0.60, bev=0.000),
+    'industry': dict(dirt=0.70, dust=0.20, wear=0.45, rvar=0.35, bump=0.07, aod=2.50, bev=0.060),
+}
+SMART_SCALE = {'S02': 'clean', 'S10': 'clean'}  # shots where the airliner dominates
+
+
+def _src(nt, sock):
+    return sock.links[0].from_socket if sock.links else None
+
+
+def _val_or_link(nt, sock, node_in):
+    s = _src(nt, sock)
+    if s is not None: nt.l.new(s, node_in)
+    else:
+        dv = sock.default_value
+        try: node_in.default_value = dv
+        except Exception: node_in.default_value = dv[0] if hasattr(dv, '__len__') else dv
+
+
+def smart_classify(m, p):
+    n = m.name
+    if n in SMART_CLEANSET: return 'clean'
+    if n.startswith('r') and SID == 'S04': return 'industry'
+    met = p.inputs['Metallic'].default_value if not p.inputs['Metallic'].links else 0.5
+    if _re.search(r'(conc|floor|ground|wall|road|apron|asph|tarmac|wood|plank)', n, _re.I): return 'surface'
+    if met > 0.5: return 'metal'
+    if p.inputs['Base Color'].links: return 'prop'   # already texture-painted (Poly Haven / Sketchfab PBR)
+    return 'painted'
+
+
+def smartify(m, kind=None):
+    if not m.use_nodes or SMART_SKIP.search(m.name) or m.get('smart_done'): return False
+    nt = NT(m)
+    ps = [n for n in nt.n if n.type == 'BSDF_PRINCIPLED']
+    if len(ps) != 1: return False
+    p = ps[0]
+    if p.inputs['Transmission Weight'].default_value > 0.3 or p.inputs['Alpha'].default_value < 0.99 or p.inputs['Alpha'].links: return False
+    es = p.inputs['Emission Strength'].default_value
+    ec = p.inputs['Emission Color'].default_value
+    if (es > 0 and max(ec[:3]) > 0.01) or p.inputs['Emission Strength'].links: return False
+    kind = kind or smart_classify(m, p)
+    P = SMART_PRESETS[kind]
+    seed = (sum(map(ord, m.name)) % 97) * 1.37
+    tc = nt.new('ShaderNodeTexCoord')
+    # ---- mesh-map masks ("baked" in-render): cavity (AO) + curvature (bevel normal vs true normal)
+    ao = nt.new('ShaderNodeAmbientOcclusion', i_Distance=P['aod']); ao.samples = 6; ao.only_local = True
+    cav = nt.new('ShaderNodeMapRange', i_1=0.35, i_2=0.95, i_3=1.0, i_4=0.0); nt.l.new(ao.outputs['AO'], cav.inputs[0])
+    # grunge: two noise octaves in object space (triplanar-free, UV independent)
+    off = nt.new('ShaderNodeVectorMath', operation='ADD'); nt.l.new(tc.outputs['Object'], off.inputs[0]); off.inputs[1].default_value = (seed, seed * 0.7, seed * 0.3)
+    g1 = nt.new('ShaderNodeTexNoise', i_Scale=3.2, i_Detail=8.0, i_Roughness=0.62)
+    nt.l.new(off.outputs[0], g1.inputs['Vector'])
+    g2 = nt.new('ShaderNodeTexNoise', i_Scale=24.0, i_Detail=4.0, i_Roughness=0.7)
+    nt.l.new(off.outputs[0], g2.inputs['Vector'])
+    if kind == 'industry':
+        g1.inputs['Scale'].default_value = 0.35; g2.inputs['Scale'].default_value = 3.0
+    gr = nt.new('ShaderNodeMapRange', i_1=0.42, i_2=0.62); nt.l.new(g1.outputs['Fac'], gr.inputs[0])
+    dirt = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.l.new(cav.outputs[0], dirt.inputs[0]); nt.l.new(gr.outputs[0], dirt.inputs[1])
+    dirt2 = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=P['dirt'], i_2=0.0, use_clamp=True); nt.ln(dirt, dirt2)
+    # dust: up-facing normals x fine grunge
+    sxyz = nt.new('ShaderNodeSeparateXYZ'); nm_ = nt.new('ShaderNodeNewGeometry'); nt.l.new(nm_.outputs['Normal'], sxyz.inputs[0])
+    up = nt.new('ShaderNodeMapRange', i_1=0.55, i_2=0.95); nt.l.new(sxyz.outputs['Z'], up.inputs[0])
+    du = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(up, du); nt.l.new(g2.outputs['Fac'], du.inputs[1])
+    dust = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=P['dust'], use_clamp=True); nt.ln(du, dust)
+    # ---- base colour stack
+    base = nt.new('ShaderNodeMix', data_type='RGBA'); base.inputs[0].default_value = 0.0
+    _val_or_link(nt, p.inputs['Base Color'], base.inputs[6])
+    cur = base.outputs[2]
+    wear = None
+    if P['wear'] > 0 and P['bev'] > 0:
+        bv = nt.new('ShaderNodeBevel', i_Radius=P['bev']); bv.samples = 4
+        dp = nt.new('ShaderNodeVectorMath', operation='DOT_PRODUCT'); nt.l.new(bv.outputs[0], dp.inputs[0]); nt.l.new(nm_.outputs['Normal'], dp.inputs[1])
+        ed = nt.new('ShaderNodeMapRange', i_1=0.995, i_2=0.90); nt.l.new(dp.outputs['Value'], ed.inputs[0])
+        g3 = nt.new('ShaderNodeMapRange', i_1=0.35, i_2=0.75); nt.l.new(g2.outputs['Fac'], g3.inputs[0])
+        we = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(ed, we); nt.ln(g3, we, 0, 1)
+        wear = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=P['wear'], use_clamp=True); nt.ln(we, wear)
+        mw = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(wear, mw); nt.l.new(cur, mw.inputs[6]); mw.inputs[7].default_value = (0.62, 0.60, 0.57, 1)
+        cur = mw.outputs[2]
+    md = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); nt.ln(dirt2, md); nt.l.new(cur, md.inputs[6]); md.inputs[7].default_value = (0.32, 0.26, 0.20, 1)
+    cur = md.outputs[2]
+    ms = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(dust, ms); nt.l.new(cur, ms.inputs[6]); ms.inputs[7].default_value = (0.42, 0.39, 0.35, 1)
+    nt.l.new(ms.outputs[2], p.inputs['Base Color'])
+    # ---- roughness stack (Non-Color data)
+    rb = nt.new('ShaderNodeMath', operation='ADD'); _val_or_link(nt, p.inputs['Roughness'], rb.inputs[0])
+    rv = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=P['rvar'], i_2=-0.5 * P['rvar']); nt.l.new(g1.outputs['Fac'], rv.inputs[0]); nt.ln(rv, rb, 0, 1)
+    r2 = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.35); nt.ln(dirt2, r2); nt.ln(rb, r2, 0, 2)
+    r3 = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.4); nt.ln(dust, r3); nt.ln(r2, r3, 0, 2)
+    rr = r3
+    if wear is not None:
+        r4 = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=-0.25); nt.ln(wear, r4); nt.ln(r3, r4, 0, 2); rr = r4
+    rc = nt.new('ShaderNodeClamp', i_Min=0.03, i_Max=1.0); nt.ln(rr, rc)
+    nt.ln(rc, p, 0, 'Roughness')
+    if wear is not None and not p.inputs['Metallic'].links:
+        mm = nt.new('ShaderNodeMath', operation='MAXIMUM'); mm.inputs[0].default_value = p.inputs['Metallic'].default_value; nt.ln(wear, mm, 0, 1)
+        nt.ln(mm, p, 0, 'Metallic')
+    # ---- micro-surface normal chained onto any existing normal map
+    bp = nt.new('ShaderNodeBump', i_Strength=P['bump'], i_Distance=0.02 if kind != 'industry' else 0.2)
+    hsum = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.6); nt.l.new(g2.outputs['Fac'], hsum.inputs[0]); nt.ln(dirt2, hsum, 0, 2)
+    nt.ln(hsum, bp, 0, 'Height')
+    s = _src(nt, p.inputs['Normal'])
+    if s is not None: nt.l.new(s, bp.inputs['Normal'])
+    nt.ln(bp, p, 0, 'Normal')
+    m['smart_done'] = 1; m['smart_kind'] = kind
+    return True
+
+
+def smart_pass():
+    if os.environ.get('NOSMART'): return
+    n = collections.Counter()
+    def desc(o):
+        yield o
+        for c in o.children: yield from desc(c)
+    for r in [o for o in bpy.data.objects if o.name.startswith('plane_root') or o.name.startswith('a320')]:
+        for o in desc(r):
+            for sl in getattr(o, 'material_slots', []):
+                if sl.material: SMART_CLEANSET.add(sl.material.name)
+    for m in list(bpy.data.materials):
+        try:
+            if smartify(m): n[m['smart_kind']] += 1
+        except Exception as e:
+            print('smart skip', m.name, e)
+    print('SMART', SID, dict(n))
+
 # ======================================================================= ROOM (S01, S06, S15)
 KERO = (0.12, 0.45, 1.0)
 
@@ -1318,11 +1455,33 @@ FRAC = [  # name, colour, tray range
 ]
 
 
+def _clad_bump(m, n_sheets, strength):
+    nt = NT(m); p = [x for x in nt.n if x.type == 'BSDF_PRINCIPLED'][0]
+    tc = nt.new('ShaderNodeTexCoord'); sx = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tc.outputs['Object'], sx.inputs[0])
+    at = nt.new('ShaderNodeMath', operation='ARCTAN2'); nt.l.new(sx.outputs['Y'], at.inputs[0]); nt.l.new(sx.outputs['X'], at.inputs[1])
+    mu = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=n_sheets / math.tau); nt.ln(at, mu)
+    fr = nt.new('ShaderNodeMath', operation='FRACT'); nt.ln(mu, fr)
+    sm = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=0.04); nt.ln(fr, sm)
+    hz = nt.new('ShaderNodeMath', operation='FRACT'); zz = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=1 / 1.2); nt.l.new(sx.outputs['Z'], zz.inputs[0]); nt.ln(zz, hz)
+    hs = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=0.02); nt.ln(hz, hs)
+    mn = nt.new('ShaderNodeMath', operation='MINIMUM'); nt.ln(sm, mn); nt.ln(hs, mn, 0, 1)
+    bp = nt.new('ShaderNodeBump', i_Strength=strength, i_Distance=0.02); nt.ln(mn, bp, 0, 'Height'); nt.ln(bp, p, 0, 'Normal')
+
+
+def _boil_bump(m):
+    nt = NT(m); p = [x for x in nt.n if x.type == 'BSDF_PRINCIPLED'][0]
+    vo = nt.new('ShaderNodeTexVoronoi', i_Scale=9.0); vo.feature = 'SMOOTH_F1' if hasattr(vo, 'feature') else vo.feature
+    nz = nt.new('ShaderNodeTexNoise', i_Scale=5.0, i_Detail=6.0)
+    ad = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.5); nt.l.new(vo.outputs['Distance'], ad.inputs[0]); nt.l.new(nz.outputs['Fac'], ad.inputs[2])
+    bp = nt.new('ShaderNodeBump', i_Strength=0.25, i_Distance=0.05); nt.ln(ad, bp, 0, 'Height'); nt.ln(bp, p, 0, 'Normal')
+
+
 def sh_s04():
     global UPD
     RC, HC = 2.4, 34.0
     steel = principled_mat('steel', (0.55, 0.56, 0.58), 0.35, 0.9)
-    insul = principled_mat('insul', (0.42, 0.43, 0.45), 0.4, 0.85)
+    insul = principled_mat('insul', (0.36, 0.37, 0.38), 0.32, 0.75)
+    _clad_bump(insul, 96, 0.35)
     inner = principled_mat('inner', (0.035, 0.035, 0.04), 0.45, 0.8)
     cutA, cutB = -math.pi / 2 - 0.95, -math.pi / 2 + 0.95       # removed wedge facing camera (-y)
     a0, a1 = cutB, cutA + math.tau
@@ -1342,7 +1501,7 @@ def sh_s04():
         pl_ = lathe('plat', [(RC, z), (RC + 1.3, z), (RC + 1.3, z + 0.12), (RC, z + 0.12)], 64, steel, cap_bot=False, a0=0.15, a1=math.pi - 0.15)
         rl = lathe('rail', [(RC + 1.25, z + 1.05), (RC + 1.3, z + 1.1)], 64, steel, cap_bot=False, a0=0.15, a1=math.pi - 0.15)
     # trays + liquid pools
-    tray = principled_mat('tray', (0.05, 0.05, 0.055), 0.6, 0.3)
+    tray = principled_mat('tray', (0.16, 0.16, 0.17), 0.45, 0.9)
     pools = []
     for k in range(15):
         z = 3.0 + k * 1.95
@@ -1354,7 +1513,8 @@ def sh_s04():
             cyl(f'bcap{k}_{bi}', 0.16, 0.22, (br_ * math.cos(ba), br_ * math.sin(ba), z + 0.3), tray, 16)
         for nm, col, rg in FRAC:
             if k in rg:
-                m = principled_mat(f'NOEM_pool{k}', tuple(x * 0.15 for x in col), 0.7, 0.0, emit=col, es=2.0)
+                m = principled_mat(f'NOEM_pool{k}', tuple(x * 0.25 for x in col), 0.06, 0.0, emit=col, es=2.0)
+                _boil_bump(m)
                 p = lathe(f'pool{k}', [(0.01, z + 0.08), (RC - 0.07, z + 0.08), (RC - 0.07, z + 0.24), (0.01, z + 0.24)], 64, m, cap_bot=False, cap_top=True)
                 pools.append((p, m, nm, col))
     # crude in sump, glowing hot
@@ -1751,6 +1911,7 @@ def sh_s14():
 # ======================================================================= build + render
 BUILD = {k: globals()['sh_' + k.lower()] for k in SHOTS if ('sh_' + k.lower()) in globals()}
 BUILD[SID]()
+smart_pass()
 S.frame_start, S.frame_end = 1, NF
 EXT = 'jpg'
 if SID in TRANSP:
