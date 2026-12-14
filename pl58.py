@@ -1037,7 +1037,7 @@ def sh_s06():
     M0 = tube_mouth(1); T = tank_c(); SP = sight_pos()
     beam = laser_beam(SP, T + Vector((0, 0, -0.3)), 0.025)
     msl = build_missile('M1')
-    tr = Trail('tr1', 170, r0=0.22, r1=2.2, life=80.0, rise=0.012, dens=1.2)
+    tr = Trail('tr1', 300, r0=0.5, r1=2.8, life=90.0, rise=0.012, dens=0.8)
     c = camera(30, (0.1, 8000))
     F0 = 1
     def pos(fr):
@@ -1049,7 +1049,7 @@ def sh_s06():
         p = pos(f); d = pos(f + 1) - p
         missile_set(msl, p, d, 1.0, f=f)
         k = eio(clamp((f - 120) / 110))
-        off = Vector((lerp(0.9, 14, k), lerp(-3.2, -26, k), lerp(0.45, 5, k)))
+        off = Vector((lerp(0.9, 6.5, k), lerp(-3.2, -11, k), lerp(0.45, 2.2, k)))
         tgt = p.lerp(SP.lerp(T, 0.55), k * 0.55)
         look(c, p + off, tgt)
         c.data.lens = lerp(32, 30, k)
