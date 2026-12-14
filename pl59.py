@@ -838,7 +838,7 @@ def _disp(ob, scale, strength, depth=2, seed=0):
     return md
 
 
-def cloud_mat(haze_col=(0.98, 0.78, 0.62), k=1 / 26000.0):
+def sky_cloud_mat(haze_col=(0.98, 0.78, 0.62), k=1 / 26000.0):
     m, nt = mat_new('NOEM_cloud')
     ao = nt.new('ShaderNodeAmbientOcclusion', i_Distance=160.0); ao.samples = 8
     pw = nt.new('ShaderNodeMath', operation='POWER', i_1=1.6); nt.l.new(ao.outputs['AO'], pw.inputs[0])
@@ -855,7 +855,7 @@ def cloud_mat(haze_col=(0.98, 0.78, 0.62), k=1 / 26000.0):
 
 
 def cloud_deck(z=-900.0, cx=0.0, cy=0.0, haze_col=(0.98, 0.78, 0.62), hk=1 / 26000.0):
-    m = cloud_mat(haze_col, hk)
+    m = sky_cloud_mat(haze_col, hk)
     res = 520 if not LOW else 200
     bpy.ops.mesh.primitive_grid_add(x_subdivisions=res, y_subdivisions=res, size=14000, location=(cx, cy, z))
     near = bpy.context.object; near.name = 'clouds_near'
