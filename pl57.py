@@ -325,71 +325,66 @@ def tex(nt, path, uv, nc=False, interp='Cubic'):
 
 
 def earth_mat():
+    """realistic dark-ocean earth (reference look) + animatable snow / el nino / warming overlays"""
     m, nt = mat_new('earth')
     uv = nt.new('ShaderNodeUVMap')
     it = tex(nt, f'{A}/earth/day4k.jpg', uv)
-    hs = nt.new('ShaderNodeHueSaturation', i_Saturation=1.18, i_Value=1.12); nt.l.new(it.outputs[0], hs.inputs['Color'])
-    bc = nt.new('ShaderNodeBrightContrast', i_Bright=0.02, i_Contrast=0.08); nt.ln(hs, bc)
+    hs = nt.new('ShaderNodeHueSaturation', i_Saturation=1.12, i_Value=1.0); nt.l.new(it.outputs[0], hs.inputs['Color'])
+    bc = nt.new('ShaderNodeBrightContrast', i_Bright=0.0, i_Contrast=0.12); nt.ln(hs, bc)
     col = bc.outputs[0]
     sp = tex(nt, f'{A}/earth/spec4k.png', uv, nc=True)
-    # ocean tint: lift oceans to a clean bright blue
-    ocol = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MIX'); nt.l.new(sp.outputs[0], ocol.inputs[0])
-    nt.l.new(col, ocol.inputs[6])
-    om = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', i_0=1.0); nt.l.new(col, om.inputs[6]); om.inputs[7].default_value = (1.25, 1.55, 1.9, 1)
-    ocm = nt.new('ShaderNodeMath', operation='MULTIPLY', name='oceank', i_1=0.55); nt.l.new(sp.outputs[0], ocm.inputs[0])
-    nt.l.new(ocm.outputs[0], ocol.inputs[0]); nt.l.new(om.outputs[2], ocol.inputs[7])
+    # ocean: deep navy, slightly richer
+    om = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', i_0=1.0); nt.l.new(col, om.inputs[6]); om.inputs[7].default_value = (0.3, 0.42, 0.72, 1)
+    ocm = nt.new('ShaderNodeMath', operation='MULTIPLY', name='oceank', i_1=1.0); nt.l.new(sp.outputs[0], ocm.inputs[0])
+    ocol = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(ocm, ocol); nt.l.new(col, ocol.inputs[6]); nt.l.new(om.outputs[2], ocol.inputs[7])
     col = ocol.outputs[2]
-    # snow overlay (threshold animated)
+    # fluffy noise used for all overlay edges
+    fn = nt.new('ShaderNodeTexNoise', i_Scale=22.0, i_Detail=12.0, i_Roughness=0.62); nt.ln(uv, fn)
+    fnm = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.34, i_2=-0.17); nt.ln(fn, fnm)
+    # snow overlay (threshold animated) with fluffy edge
     sn = tex(nt, f'{A}/earth/snowP.png', uv, nc=True)
+    snn = nt.new('ShaderNodeMath', operation='ADD'); nt.l.new(sn.outputs[0], snn.inputs[0]); nt.ln(fnm, snn, 0, 1)
     thr = nt.new('ShaderNodeValue', name='snowthr'); thr.outputs[0].default_value = 2.0
-    thr2 = nt.new('ShaderNodeMath', operation='ADD', i_1=0.07); nt.ln(thr, thr2)
-    smr = nt.new('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); nt.l.new(sn.outputs[0], smr.inputs[0]); nt.ln(thr, smr, 0, 1); nt.ln(thr2, smr, 0, 2)
-    smix = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(smr, smix); nt.l.new(col, smix.inputs[6]); smix.inputs[7].default_value = (0.95, 0.97, 1.0, 1)
+    thr2 = nt.new('ShaderNodeMath', operation='ADD', i_1=0.05); nt.ln(thr, thr2)
+    smr = nt.new('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP'); nt.ln(snn, smr); nt.ln(thr, smr, 0, 1); nt.ln(thr2, smr, 0, 2)
+    smix = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(smr, smix); nt.l.new(col, smix.inputs[6]); smix.inputs[7].default_value = (0.86, 0.89, 0.93, 1)
     col = smix.outputs[2]
-    # el nino + global warming warm overlays (emissive)
+    # el nino band + warming blobs: matte, fluffy, red core / orange-tan edge (like the reference)
     nn = tex(nt, f'{A}/earth/nino.png', uv, nc=True)
     gw = tex(nt, f'{A}/earth/gw.png', uv, nc=True)
     na = nt.new('ShaderNodeValue', name='nino'); na.outputs[0].default_value = 0.0
     ga = nt.new('ShaderNodeValue', name='gwk'); ga.outputs[0].default_value = 0.0
     n1 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.l.new(nn.outputs[0], n1.inputs[0]); nt.ln(na, n1, 0, 1)
     g1 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.l.new(gw.outputs[0], g1.inputs[0]); nt.ln(ga, g1, 0, 1)
-    g2 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=0.55); nt.ln(g1, g2)
-    wsum = nt.new('ShaderNodeMath', operation='ADD', use_clamp=True); nt.ln(n1, wsum); nt.ln(g2, wsum, 0, 1)
-    ramp = nt.new('ShaderNodeValToRGB'); nt.ln(wsum, ramp)
+    g2 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=0.6); nt.ln(g1, g2)
+    wsum = nt.new('ShaderNodeMath', operation='MAXIMUM'); nt.ln(n1, wsum); nt.ln(g2, wsum, 0, 1)
+    wf = nt.new('ShaderNodeMath', operation='ADD'); nt.ln(wsum, wf); nt.ln(fnm, wf, 0, 1)
+    # only ocean
+    wo = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(wf, wo); nt.l.new(sp.outputs[0], wo.inputs[1])
+    ramp = nt.new('ShaderNodeValToRGB'); nt.ln(wo, ramp)
     el = ramp.color_ramp.elements
-    el[0].position = 0.0; el[0].color = (1.0, 0.72, 0.12, 1); el[1].position = 1.0; el[1].color = (0.8, 0.02, 0.01, 1)
-    e2 = el.new(0.45); e2.color = (1.0, 0.28, 0.02, 1)
-    wk = nt.new('ShaderNodeMapRange', i_1=0.1, i_2=0.4, interpolation_type='SMOOTHSTEP'); nt.ln(wsum, wk)
-    wmix = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(wk, wmix); nt.l.new(col, wmix.inputs[6]); nt.l.new(ramp.outputs[0], wmix.inputs[7])
+    el[0].position = 0.12; el[0].color = (0.62, 0.3, 0.1, 1); el[1].position = 0.6; el[1].color = (0.55, 0.04, 0.025, 1)
+    e2 = el.new(0.3); e2.color = (0.7, 0.16, 0.06, 1)
+    wk = nt.new('ShaderNodeMapRange', i_1=0.1, i_2=0.16, interpolation_type='SMOOTHSTEP'); nt.ln(wo, wk)
+    wa = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=0.93); nt.ln(wk, wa)
+    wmix = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(wa, wmix); nt.l.new(col, wmix.inputs[6]); nt.l.new(ramp.outputs[0], wmix.inputs[7])
     col = wmix.outputs[2]
-    # ripple rings (heat spreading) around a center direction
-    geo = nt.new('ShaderNodeTexCoord')
-    nrm = nt.new('ShaderNodeVectorMath', operation='NORMALIZE'); nt.l.new(geo.outputs['Object'], nrm.inputs[0])
-    rc = nt.new('ShaderNodeCombineXYZ', name='ripc'); rc.inputs[0].default_value = 0; rc.inputs[1].default_value = 0; rc.inputs[2].default_value = 1
-    dt = nt.new('ShaderNodeVectorMath', operation='DOT_PRODUCT'); nt.ln(nrm, dt); nt.ln(rc, dt, 0, 1)
-    ac = nt.new('ShaderNodeMath', operation='ARCCOSINE'); nt.l.new(dt.outputs['Value'], ac.inputs[0])
-    rt = nt.new('ShaderNodeValue', name='ripT'); rt.outputs[0].default_value = -5.0
-    d1 = nt.new('ShaderNodeMath', operation='SUBTRACT'); nt.ln(ac, d1); nt.ln(rt, d1, 0, 1)
-    d2 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=26.0); nt.ln(d1, d2)
-    s1 = nt.new('ShaderNodeMath', operation='COSINE'); nt.ln(d2, s1)
-    s2 = nt.new('ShaderNodeMapRange', i_1=0.88, i_2=1.0); nt.ln(s1, s2)
-    fr_ = nt.new('ShaderNodeMath', operation='LESS_THAN'); nt.ln(ac, fr_); nt.ln(rt, fr_, 0, 1)
-    fall = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=2.6, i_3=1.0, i_4=0.15); nt.ln(ac, fall)
-    rk = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(s2, rk); nt.ln(fr_, rk, 0, 1)
-    rk2 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(rk, rk2); nt.ln(fall, rk2, 0, 1)
-    ra = nt.new('ShaderNodeValue', name='ripA'); ra.outputs[0].default_value = 0.0
-    rk3 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(rk2, rk3); nt.ln(ra, rk3, 0, 1)
+    # legacy ripple nodes (kept for API, off)
+    rc = nt.new('ShaderNodeCombineXYZ', name='ripc')
+    for nm_, v_ in (('ripT', -5.0), ('ripA', 0.0)):
+        vv = nt.new('ShaderNodeValue', name=nm_); vv.outputs[0].default_value = v_
     p = nt.new('ShaderNodeBsdfPrincipled'); nt.l.new(col, p.inputs['Base Color'])
-    rr = nt.new('ShaderNodeMapRange', i_3=0.82, i_4=0.42); nt.l.new(sp.outputs[0], rr.inputs[0]); nt.ln(rr, p, 0, 'Roughness')
+    rr = nt.new('ShaderNodeMapRange', i_3=0.85, i_4=0.38); nt.l.new(sp.outputs[0], rr.inputs[0])
+    rr2 = nt.new('ShaderNodeMath', operation='MAXIMUM'); nt.ln(rr, rr2); nt.ln(wa, rr2, 0, 1)
+    nt.ln(rr2, p, 0, 'Roughness')
+    p.inputs['Specular IOR Level'].default_value = 0.35
     hh = tex(nt, f'{A}/earth/earth_h.png', uv, nc=True)
-    bp = nt.new('ShaderNodeBump', i_Strength=0.45, i_Distance=0.003); nt.ln(hh, bp, 0, 'Height'); nt.ln(bp, p, 0, 'Normal')
-    # emission = warm glow + ripples
-    em1 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=0.45); nt.ln(wk, em1)
-    em2 = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=1.6); nt.ln(rk3, em2)
-    emc = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(em2, emc)
-    nt.l.new(ramp.outputs[0], emc.inputs[6]); emc.inputs[7].default_value = (1.0, 0.32, 0.05, 1)
-    ems = nt.new('ShaderNodeMath', operation='ADD'); nt.ln(em1, ems); nt.ln(em2, ems, 0, 1)
-    nt.l.new(emc.outputs[2], p.inputs['Emission Color']); nt.ln(ems, p, 0, 'Emission Strength')
+    bp = nt.new('ShaderNodeBump', i_Strength=0.5, i_Distance=0.003); nt.ln(hh, bp, 0, 'Height')
+    bp2 = nt.new('ShaderNodeBump', i_Strength=0.25, i_Distance=0.002); nt.ln(fn, bp2, 0, 'Height'); nt.ln(bp, bp2, 0, 'Normal')
+    bpm = nt.new('ShaderNodeMix', data_type='VECTOR'); nt.ln(wa, bpm); nt.ln(bp, bpm, 0, 4); nt.ln(bp2, bpm, 0, 5)
+    nt.l.new(bpm.outputs[1], p.inputs['Normal'])
+    em = nt.new('ShaderNodeMath', operation='MULTIPLY', i_1=0.12); nt.ln(wa, em)
+    nt.l.new(ramp.outputs[0], p.inputs['Emission Color']); nt.ln(em, p, 0, 'Emission Strength')
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
     return m
 
@@ -414,7 +409,7 @@ def cloud_mat(k=0.8):
     return m
 
 
-def atmo_mat(sun_dir, col=(0.45, 0.75, 1.0), kk=2.4, pwr=4.0):
+def atmo_mat(sun_dir, col=(0.32, 0.58, 1.0), kk=2.0, pwr=5.0):
     m, nt = mat_new('atmo')
     lw = nt.new('ShaderNodeLayerWeight', i_Blend=0.5)
     pw = nt.new('ShaderNodeMath', operation='POWER', i_1=pwr); nt.l.new(lw.outputs['Facing'], pw.inputs[0])
@@ -548,7 +543,7 @@ def build_globe(sun_ll=(18, 25), cloudk=0.55, india=False, seg=None):
     at = sphere('atmo', 1.025, 192, 96); at.data.materials.append(atmo_mat(sun_dir)); at.visible_shadow = False
     sl = bpy.data.lights.new('Sun', 'SUN'); sl.energy = 4.2; sl.angle = math.radians(1.0); sl.color = (1.0, 0.97, 0.92)
     so = link(bpy.data.objects.new('Sun', sl)); so.rotation_euler = (-sun_dir).to_track_quat('-Z', 'Y').to_euler()
-    soft_world((0.6, 0.72, 0.9), 0.55)
+    soft_world((0.55, 0.65, 0.85), 0.28)
     R = dict(earth=ea, clouds=cl, atmo=at, sun=so)
     if india:
         ip = patch('india', 1.0015, 4.0, 40.0, 64.0, 100.0, 700 if not LOW else 300)
@@ -588,13 +583,13 @@ def box_pts(n0, n1, l0, l1, r=1.004, k=24):
 
 def sh_s01():
     global UPD
-    R = build_globe((30, 60), 0.5)
-    c = camera(35, (0.01, 100)); backdrop(c)
+    R = build_globe((30, 60), 0.32)
+    c = camera(35, (0.01, 100))
     def upd(f):
         t = eio((f - 1) / (NF - 1))
         lat = lerp(24, 44, t) + 26 * math.sin(math.pi * t)
         lon = lerp(80, 262, t)
-        dist = lerp(3.9, 4.05, t)
+        dist = lerp(3.05, 3.2, t)
         orbit(c, lat, lon, dist, tgt_off=(0, 0, 0))
         sun_to(R, (lat + 12, lon - 30))
         setv('snowthr', lerp(0.18, 0.92, ease((f - 8) / 62)))
@@ -604,11 +599,11 @@ def sh_s01():
 
 def sh_s03():
     global UPD
-    R = build_globe((20, 100), 0.45)
-    c = camera(35, (0.01, 100)); backdrop(c)
+    R = build_globe((20, 100), 0.3)
+    c = camera(35, (0.01, 100))
     def upd(f):
         t = eio((f - 1) / (NF - 1))
-        lat = lerp(28, 4, t); lon = lerp(82, 215, t); dist = lerp(3.6, 4.3, math.sin(math.pi * t) * 0.6 + t * 0.4)
+        lat = lerp(28, 4, t); lon = lerp(82, 215, t); dist = lerp(3.1, 3.6, math.sin(math.pi * t) * 0.6 + t * 0.4)
         orbit(c, lat, lon, dist)
         sun_to(R, (lat + 15, lon - 25)); setv('snowthr', 0.92)
     UPD = upd
@@ -616,11 +611,11 @@ def sh_s03():
 
 def sh_s04():
     global UPD
-    R = build_globe((15, -170), 0.4)
-    c = camera(35, (0.01, 100)); backdrop(c)
+    R = build_globe((15, -170), 0.25)
+    c = camera(35, (0.01, 100))
     def upd(f):
         t = eio((f - 1) / (NF - 1))
-        orbit(c, lerp(6, 1, t), lerp(-150, -132, t), lerp(4.1, 2.95, t), tgt_off=(0, 0, lerp(0.05, 0.0, t)))
+        orbit(c, lerp(8, 0, t), lerp(-150, -128, t), lerp(3.2, 1.95, t), tgt_off=(0, 0, 0))
         sun_to(R, (18, lerp(-170, -160, t)))
         setv('snowthr', 0.92)
         setv('cnino', 1.6 * eio((f - 20) / 50)); setv('nino', 1.0 * eio((f - 20) / 50) + 0.08 * math.sin(f * 0.15) * clamp((f - 110) / 20))
@@ -630,14 +625,14 @@ def sh_s04():
 
 def sh_s07():
     global UPD
-    R = build_globe((10, -160), 0.3)
-    c = camera(35, (0.01, 100)); backdrop(c)
-    bm = glow_mat('boxm', (1.0, 0.85, 0.3), 7.0, 'boxA')
-    curve_obj('box', box_pts(*NINO_BOX), 0.0028, bm, cyclic=True)
-    io = india_outline(1.005, 0.0024, (0.35, 0.8, 1.0), 7.0, 'indshift', 'indsA', shift=(0, -225))
+    R = build_globe((10, -160), 0.22)
+    c = camera(35, (0.01, 100))
+    bm = glow_mat('boxm', (1.0, 0.86, 0.55), 3.0, 'boxA')
+    curve_obj('box', box_pts(*NINO_BOX), 0.0018, bm, cyclic=True)
+    io = india_outline(1.005, 0.0016, (1.0, 1.0, 1.0), 2.5, 'indshift', 'indsA', shift=(0, -225))
     def upd(f):
         t = eio((f - 1) / (NF - 1))
-        orbit(c, lerp(14, 12, t), lerp(-150, -145, t), lerp(3.5, 3.25, t))
+        orbit(c, lerp(14, 12, t), lerp(-150, -145, t), lerp(3.0, 2.8, t))
         sun_to(R, (15, -165)); setv('snowthr', 0.92); setv('nino', 1.0); setv('cnino', 1.6)
         setv('boxA', ease((f - 2) / 14))
         setv('indsA', ease((f - 30) / 14))
@@ -648,15 +643,14 @@ def sh_s07():
 
 def sh_s09():
     global UPD
-    R = build_globe((20, -150), 0.4)
-    c = camera(35, (0.01, 100)); backdrop(c)
+    R = build_globe((20, -150), 0.25)
+    c = camera(35, (0.01, 100))
     rc = bpy.data.materials['earth'].node_tree.nodes['ripc']
     v = dirll(0, -128); rc.inputs[0].default_value, rc.inputs[1].default_value, rc.inputs[2].default_value = v.x, v.y, v.z
     def upd(f):
         t = eio((f - 1) / (NF - 1))
-        orbit(c, lerp(4, 22, t), lerp(-140, -112, t), lerp(3.1, 4.3, t))
-        sun_to(R, (25, lerp(-150, -125, t))); setv('snowthr', 0.92); setv('nino', 1.0); setv('cnino', 1.6); setv('gwk', ease((f - 10) / 50))
-        setv('ripT', lerp(0.05, 2.9, (f - 1) / (NF - 1))); setv('ripA', clamp(f / 6))
+        orbit(c, lerp(4, 18, t), lerp(-150, -125, t), lerp(2.5, 3.4, t))
+        sun_to(R, (25, lerp(-150, -125, t))); setv('snowthr', 0.92); setv('nino', 1.0); setv('cnino', 1.6); setv('gwk', ease((f - 4) / 45))
         trk('nino', f, dirll(-1, -125))
     UPD = upd
 
@@ -709,15 +703,15 @@ CITIES = {'DELHI': (28.61, 77.21), 'CHANDIGARH': (30.73, 76.78), 'JAIPUR': (26.9
 
 def sh_india(kind):
     global UPD
-    R = build_globe((40, 70), 0.25, india=True)
-    c = camera(35, (0.005, 100)); backdrop(c)
-    io = india_outline(1.0032, 0.0011, (1.0, 0.62, 0.2), 6.0)
-    setv('indoutA', 1.0)
+    R = build_globe((40, 70), 0.18, india=True)
+    c = camera(35, (0.005, 100))
+    io = india_outline(1.0032, 0.0007, (1.0, 0.95, 0.85), 1.6)
+    setv('indoutA', 0.55)
     lines = cold_lines() if kind in ('S10', 'S11') else []
     bpy.data.materials['atmo'].node_tree.nodes['atk'].inputs[1].default_value = 0.8
     cits = []
     if kind == 'S12':
-        cm = glow_mat('citym', (1.0, 0.55, 0.18), 12.0, 'cityA')
+        cm = glow_mat('citym', (1.0, 0.85, 0.6), 10.0, 'cityA')
         for nm, (la, lo) in CITIES.items():
             bpy.ops.mesh.primitive_uv_sphere_add(radius=0.0042, location=dirll(la, lo, 1.003), segments=16, ring_count=8)
             o = bpy.context.object; o.name = 'c_' + nm; o.data.materials.append(cm); cits.append(o)
@@ -744,7 +738,7 @@ def sh_india(kind):
             orbit(c, la, lo, dist, tgt_ll=(22.5, 80) if pb < 1 else None, tgt_r=lerp(0.6, 0.0, pb))
             sun_to(R, (lerp(40, 54, pb), lerp(70, 50, pb))); setv('snowthr', lerp(0.92, 0.18, ease((f - 150) / 40))); setv('isnow', 0.72)
             setv('indwarm', 0.55 + 0.1 * math.sin(f * 0.2)); setv('cityA', ease((f - 4) / 18) * (0.85 + 0.15 * math.sin(f * 0.35)))
-            setv('indoutA', 1 - pb); setv('indA', 1 - ease((f - 140) / 30)); setv('cityA', ease((f - 4) / 18) * (0.85 + 0.15 * math.sin(f * 0.35)) * (1 - ease((f - 140) / 25)))
+            setv('indoutA', 0.55 * (1 - pb)); setv('indA', 1 - ease((f - 140) / 30)); setv('cityA', ease((f - 4) / 18) * (0.85 + 0.15 * math.sin(f * 0.35)) * (1 - ease((f - 140) / 25)))
             for nm, (la_, lo_) in CITIES.items(): trk(nm, f, dirll(la_, lo_, 1.003))
         for i, pl in enumerate(COLDPTS):
             for k, q in enumerate(pl): trk(f'cl{i}_{k}', f, q)
@@ -841,14 +835,15 @@ def sh_s02():
     global UPD
     ob = hima_terrain(); ob.data.materials.append(hima_mat())
     # aerial haze
-    add_haze(bpy.data.materials['hima'], (0.72, 0.83, 0.97), 0.008, 1.1)
+    add_haze(bpy.data.materials['hima'], (0.45, 0.56, 0.78), 0.012, 0.9)
     S.view_settings.exposure = -1.6
     sun(24, 125, 5.0, (1.0, 0.94, 0.86), 1.2)
     w = bpy.data.worlds.new('W'); S.world = w; w.use_nodes = True
     nt = NT(w); bg = nt.n['Background']
-    sk = nt.new('ShaderNodeTexSky'); sk.sky_type = 'NISHITA'; sk.sun_elevation = math.radians(24); sk.sun_rotation = math.radians(125)
-    sk.air_density = 1.2; sk.dust_density = 0.6; sk.altitude = 3000
-    nt.l.new(sk.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = 0.16
+    tcw = nt.new('ShaderNodeTexCoord'); sepw = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tcw.outputs['Generated'], sepw.inputs[0])
+    gmr = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=0.3); nt.l.new(sepw.outputs[2], gmr.inputs[0])
+    gmx = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(gmr, gmx); gmx.inputs[6].default_value = (0.3, 0.38, 0.55, 1); gmx.inputs[7].default_value = (0.01, 0.018, 0.05, 1)
+    nt.ln(gmx, bg, 2, 0); bg.inputs[1].default_value = 1.6
     c = camera(26, (0.05, 400))
     # pick the highest region as the focal ridge
     g = HM['g']; j, i = np.unravel_index(np.argmax(g), g.shape)
@@ -860,7 +855,7 @@ def sh_s02():
         a = math.radians(lerp(205, 228, t))
         R_ = lerp(26, 21, t)
         loc = Vector((px + R_ * math.cos(a), py + R_ * math.sin(a), 0))
-        loc.z = max(hima_h(loc.x, loc.y) + 2.0, pz + lerp(4.0, 2.6, t))
+        loc.z = max(hima_h(loc.x, loc.y) + 2.0, pz + lerp(10.0, 7.0, t))
         tgt = Vector((px + 2.0, py + 1.0, pz * 0.78))
         look(c, loc, tgt)
         u = ease((f - 30) / 60)
@@ -884,7 +879,7 @@ def box(name, x0, x1, y0, y1, z0, z1, mat):
 def ocean_mat():
     m, nt = mat_new('ocean')
     tc = nt.new('ShaderNodeTexCoord'); sep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tc.outputs['Object'], sep.inputs[0])
-    thw = nt.new('ShaderNodeValue', name='thW'); thw.outputs[0].default_value = -2.6
+    thw = nt.new('ShaderNodeValue', name='thW'); thw.outputs[0].default_value = -1.9
     the = nt.new('ShaderNodeValue', name='thE'); the.outputs[0].default_value = -0.35
     u = nt.new('ShaderNodeMapRange', i_1=-XW, i_2=XW); nt.l.new(sep.outputs[0], u.inputs[0])
     mx = nt.new('ShaderNodeMix', data_type='FLOAT'); nt.ln(u, mx); nt.ln(thw, mx, 0, 2); nt.ln(the, mx, 0, 3)
@@ -897,19 +892,20 @@ def ocean_mat():
     # deep gradient
     dg = nt.new('ShaderNodeMapRange', i_1=-ZD, i_2=0.0); nt.l.new(sep.outputs[2], dg.inputs[0])
     deep = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(dg, deep)
-    deep.inputs[6].default_value = (0.01, 0.08, 0.4, 1); deep.inputs[7].default_value = (0.04, 0.32, 0.9, 1)
+    deep.inputs[6].default_value = (0.008, 0.05, 0.22, 1); deep.inputs[7].default_value = (0.03, 0.25, 0.72, 1)
     gw = nt.new('ShaderNodeValue', name='gwx'); gw.outputs[0].default_value = 0.0
     warm = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(gw, warm)
-    warm.inputs[6].default_value = (1.0, 0.36, 0.06, 1); warm.inputs[7].default_value = (0.95, 0.1, 0.03, 1)
+    warm.inputs[6].default_value = (0.72, 0.3, 0.09, 1); warm.inputs[7].default_value = (0.7, 0.13, 0.04, 1)
     # bubbles/sparkle in warm layer
     vo = nt.new('ShaderNodeTexVoronoi', i_Scale=26.0); nt.l.new(tc.outputs['Object'], vo.inputs['Vector'])
-    sp = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=0.06, i_3=0.35, i_4=0.0); nt.l.new(vo.outputs['Distance'], sp.inputs[0])
+    sp = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=0.05, i_3=0.5, i_4=0.0); nt.l.new(vo.outputs['Distance'], sp.inputs[0])
     col = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(wk, col); nt.ln(deep, col, 2, 6); nt.ln(warm, col, 2, 7)
-    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.18); nt.ln(col, p, 2, 'Base Color')
-    p.inputs['Coat Weight'].default_value = 0.6
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.3); nt.ln(col, p, 2, 'Base Color')
+    p.inputs['Coat Weight'].default_value = 0.3
     nt.ln(col, p, 2, 'Emission Color')
-    es = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.12, i_2=0.06); nt.ln(wk, es)
-    es2 = nt.new('ShaderNodeMath', operation='ADD'); nt.ln(es, es2); nt.ln(sp, es2, 0, 1)
+    es = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.03, i_2=0.02); nt.ln(wk, es)
+    spw = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(sp, spw); nt.ln(wk, spw, 0, 1)
+    es2 = nt.new('ShaderNodeMath', operation='ADD'); nt.ln(es, es2); nt.ln(spw, es2, 0, 1)
     nt.ln(es2, p, 0, 'Emission Strength')
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
     return m
@@ -924,13 +920,13 @@ def surf_mat():
     gw = nt.new('ShaderNodeValue', name='gws'); gw.outputs[0].default_value = 0.0
     wk2 = nt.new('ShaderNodeMath', operation='MAXIMUM'); nt.ln(wk, wk2); nt.ln(gw, wk2, 0, 1)
     col = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(wk2, col)
-    col.inputs[6].default_value = (0.05, 0.4, 0.9, 1); col.inputs[7].default_value = (1.0, 0.3, 0.05, 1)
-    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.08); nt.ln(col, p, 2, 'Base Color')
-    p.inputs['Coat Weight'].default_value = 1.0
-    nt.ln(col, p, 2, 'Emission Color'); em = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.3, i_2=0.12); nt.ln(wk2, em); nt.ln(em, p, 0, 'Emission Strength')
+    col.inputs[6].default_value = (0.03, 0.22, 0.6, 1); col.inputs[7].default_value = (0.66, 0.27, 0.08, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.35); nt.ln(col, p, 2, 'Base Color')
+    p.inputs['Coat Weight'].default_value = 0.2
+    nt.ln(col, p, 2, 'Emission Color'); em = nt.new('ShaderNodeMath', operation='MULTIPLY_ADD', i_1=0.03, i_2=0.01); nt.ln(wk2, em); nt.ln(em, p, 0, 'Emission Strength')
     nz = nt.new('ShaderNodeTexNoise', i_Scale=7.0, i_Detail=6.0, name='wn'); nz.noise_dimensions = '4D'
     nt.l.new(tc.outputs['Object'], nz.inputs['Vector'])
-    bp = nt.new('ShaderNodeBump', i_Strength=0.35, i_Distance=0.05); nt.ln(nz, bp, 0, 'Height'); nt.ln(bp, p, 0, 'Normal')
+    bp = nt.new('ShaderNodeBump', i_Strength=0.9, i_Distance=0.12); nt.ln(nz, bp, 0, 'Height'); nt.ln(bp, p, 0, 'Normal')
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
     return m
 
@@ -938,10 +934,10 @@ def surf_mat():
 def soil_mat(top=(0.32, 0.62, 0.22)):
     m, nt = mat_new('soil')
     tc = nt.new('ShaderNodeTexCoord'); sep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tc.outputs['Object'], sep.inputs[0])
-    w = nt.new('ShaderNodeTexWave', i_Scale=1.1, i_Distortion=2.0, i_Detail=3.0); w.wave_type = 'BANDS'; w.bands_direction = 'Z'
+    w = nt.new('ShaderNodeTexWave', i_Scale=0.8, i_Distortion=0.6, i_Detail=1.0); w.wave_type = 'BANDS'; w.bands_direction = 'Z'
     nt.l.new(tc.outputs['Object'], w.inputs['Vector'])
     r = nt.new('ShaderNodeValToRGB'); nt.ln(w, r)
-    r.color_ramp.elements[0].color = (0.42, 0.28, 0.17, 1); r.color_ramp.elements[1].color = (0.68, 0.5, 0.33, 1)
+    r.color_ramp.elements[0].color = (0.16, 0.08, 0.035, 1); r.color_ramp.elements[1].color = (0.36, 0.2, 0.1, 1); r.color_ramp.interpolation = 'CONSTANT'; r.color_ramp.elements.new(0.5).color = (0.26, 0.14, 0.07, 1)
     tg = nt.new('ShaderNodeMapRange', i_1=0.12, i_2=0.2); nt.l.new(sep.outputs[2], tg.inputs[0])
     mx = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(tg, mx); nt.ln(r, mx, 0, 6); mx.inputs[7].default_value = (*top, 1)
     p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.85); nt.ln(mx, p, 2, 'Base Color')
@@ -990,9 +986,9 @@ def cloud_blob(name, cx, cz, n=9, seed=1):
 
 def sh_xsec(kind):
     global UPD
-    soft_world((0.75, 0.82, 0.95), 0.9)
+    soft_world((0.35, 0.45, 0.7), 0.55)
     c = camera(22, (0.05, 200))
-    sun(48, 210, 3.2, (1.0, 0.97, 0.92), 6.0)
+    sun(42, 215, 4.5, (1.0, 0.95, 0.88), 4.0)
     om = ocean_mat()
     box('ocean', -XW, XW, -YD, YD, -ZD, 0.0, om)
     bpy.ops.mesh.primitive_plane_add(size=1, location=(0, 0, 0.004)); sf = bpy.context.object; sf.name = 'surf'
@@ -1000,14 +996,14 @@ def sh_xsec(kind):
     sm = soil_mat()
     box('asia', -XW - 2.0, -XW, -YD, YD, -ZD, 0.22, sm)
     box('sam', XW, XW + 2.2, -YD, YD, -ZD, 0.3, sm)
-    trunk = principled_mat('trunk', (0.3, 0.18, 0.1), 0.8); leaf = principled_mat('leaf', (0.18, 0.55, 0.2), 0.7)
+    trunk = principled_mat('trunk', (0.3, 0.18, 0.1), 0.8); leaf = principled_mat('leaf', (0.05, 0.28, 0.1), 0.7)
     rs = random.Random(4)
-    for k in range(9):
-        tree(rs.uniform(-XW - 1.8, -XW - 0.3), rs.uniform(-YD + 0.2, YD - 0.2), 0.22, rs.uniform(0.8, 1.3), (trunk, leaf))
+    for k in range(14):
+        tree(rs.uniform(-XW - 1.8, -XW - 0.25), rs.uniform(-YD + 0.25, YD - 0.2), 0.22, rs.uniform(1.6, 2.6), (trunk, leaf))
     mm = snowcap_mat()
     for k, (x, y, r, h) in enumerate([(XW + 1.2, 0.2, 0.75, 1.75), (XW + 1.6, -0.7, 0.55, 1.45), (XW + 0.8, 0.8, 0.5, 1.2), (XW + 1.7, 0.9, 0.6, 1.6)]):
         mountain(x, y, 0.3, r, h, mm, k * 0.7)
-    floor = principled_mat('floor', (0.92, 0.94, 0.97), 0.35)
+    floor = principled_mat('floor', (0.05, 0.07, 0.12), 0.6)
     bpy.ops.mesh.primitive_plane_add(size=80, location=(0, 0, -ZD - 0.01)); fl = bpy.context.object; fl.data.materials.append(floor); fl.is_shadow_catcher = True
     # wind streaks
     wm = flow_mat('wind', (0.85, 0.95, 1.0), 7.0, 'wph', 'wal')
@@ -1018,10 +1014,10 @@ def sh_xsec(kind):
         ob = curve_obj(f'w{k}', pts[::-1], 0.012, wm); ob.location = (rs.uniform(-XW, XW), y, z)
         winds.append([ob, rs.uniform(0.75, 1.25), L])
     # upwelling particles
-    pm = glow_mat('upw', (0.7, 0.92, 1.0), 4.0, 'upA')
+    pm = glow_mat('upw', (0.9, 0.97, 1.0), 3.0, 'upA')
     ups = []
     for k in range(70):
-        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.035, segments=8, ring_count=6, location=(0, 0, 0))
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.05, segments=8, ring_count=6, location=(0, 0, 0))
         o = bpy.context.object; o.data.materials.append(pm); ups.append([o, rs.uniform(1.8, XW - 0.2), rs.uniform(-YD + 0.05, -YD + 0.08) if k % 2 else rs.uniform(-YD, YD), rs.random()])
     cl = cloud_blob('cloud', -3.4, 2.3, 10, 3)
     cl2 = cloud_blob('cloud2', -1.8, 2.6, 8, 5); cl2.scale = (0.8, 0.8, 0.8)
@@ -1029,18 +1025,18 @@ def sh_xsec(kind):
     def upd(f):
         T = (f - 1) / (NF - 1); t = eio(T)
         if kind == 'S05':
-            loc = Vector((lerp(-4.2, -2.8, t), lerp(-9.0, -8.3, t), lerp(3.2, 2.7, t)))
-            look(c, loc, Vector((lerp(-0.6, 0.6, t), 0, -1.3)))
-            speed = 1.0; wal = ease(f / 12); up_a = ease((f - 150) / 25); thW, thE = -2.6, -0.35; warmE = -1.0
+            loc = Vector((lerp(-5.6, -1.2, t), lerp(-6.4, -6.0, t), lerp(2.6, 2.2, t)))
+            look(c, loc, Vector((lerp(-4.2, 1.2, t), 0, -0.9)))
+            speed = 1.0; wal = ease(f / 12); up_a = ease((f - 150) / 25); thW, thE = -1.9, -0.3; warmE = -1.0
             cx = -3.4; gw = 0.0
         else:
-            loc = Vector((lerp(-2.8, -1.2, t), lerp(-8.3, -8.9, t), lerp(2.7, 3.1, t)))
-            look(c, loc, Vector((lerp(0.6, 1.0, t), 0, -1.3)))
+            loc = Vector((lerp(-1.2, -0.6, t), lerp(-6.0, -8.6, t), lerp(2.2, 3.0, t)))
+            look(c, loc, Vector((lerp(1.2, 0.6, t), 0, lerp(-0.9, -1.2, t))))
             k = ease((f - 5) / 70)
             speed = lerp(1.0, 0.15, k); wal = lerp(1.0, 0.25, k)
             up_a = 1 - ease((f - 5) / 40)
             s2 = eio((f - 25) / 110)
-            thW = lerp(-2.6, -1.5, s2); thE = lerp(-0.35, -1.5, s2); warmE = lerp(-1.0, 4.0, s2)
+            thW = lerp(-1.9, -1.1, s2); thE = lerp(-0.3, -1.1, s2); warmE = lerp(-1.0, 4.0, s2)
             cx = lerp(-3.4, 0.8, s2)
             gw = eio((f - 150) / 50)
         setv('thW', thW); setv('thE', thE); setv('warmE', warmE); setv('gwx', gw); setv('gws', gw * 0.85)
@@ -1092,29 +1088,146 @@ def thermometer(x, y, z, h=1.3):
     return col
 
 
+def wood_mat():
+    m, nt = mat_new('wood')
+    tc = nt.new('ShaderNodeTexCoord')
+    mp = nt.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (5.0, 16.7, 1.0); nt.l.new(tc.outputs['Object'], mp.inputs[0])
+    w = nt.new('ShaderNodeTexWave', i_Scale=0.6, i_Distortion=6.0, i_Detail=4.0); w.bands_direction = 'X'; nt.ln(mp, w)
+    br = nt.new('ShaderNodeTexBrick', i_Scale=1.0, i_Mortar__Size=0.01); br.inputs['Color1'].default_value = (1, 1, 1, 1); br.inputs['Color2'].default_value = (0.75, 0.75, 0.75, 1)
+    br.inputs['Mortar'].default_value = (0.2, 0.2, 0.2, 1); nt.l.new(tc.outputs['Object'], br.inputs['Vector'])
+    r = nt.new('ShaderNodeValToRGB'); nt.ln(w, r)
+    r.color_ramp.elements[0].color = (0.16, 0.075, 0.03, 1); r.color_ramp.elements[1].color = (0.36, 0.19, 0.08, 1)
+    mx = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', i_0=1.0); nt.ln(r, mx, 0, 6); nt.ln(br, mx, 0, 7)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.35); nt.ln(mx, p, 2, 'Base Color')
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
+    return m
+
+
+def wall_mat():
+    m, nt = mat_new('wall')
+    tc = nt.new('ShaderNodeTexCoord'); nz = nt.new('ShaderNodeTexNoise', i_Scale=30.0, i_Detail=8.0); nt.l.new(tc.outputs['Object'], nz.inputs[0])
+    mr = nt.new('ShaderNodeMapRange', i_3=0.85, i_4=1.0); nt.ln(nz, mr)
+    mx = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', i_0=1.0); nt.ln(mr, mx, 0, 6); mx.inputs[7].default_value = (0.06, 0.1, 0.22, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.8); nt.ln(mx, p, 2, 'Base Color')
+    bp = nt.new('ShaderNodeBump', i_Strength=0.08); nt.ln(nz, bp, 0, 'Height'); nt.ln(bp, p, 0, 'Normal')
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
+    return m
+
+
+def night_mat():
+    m, nt = mat_new('nightsky')
+    tc = nt.new('ShaderNodeTexCoord'); sep = nt.new('ShaderNodeSeparateXYZ'); nt.l.new(tc.outputs['Generated'], sep.inputs[0])
+    g = nt.new('ShaderNodeMix', data_type='RGBA'); nt.l.new(sep.outputs[2], g.inputs[0]); g.inputs[6].default_value = (0.05, 0.12, 0.32, 1); g.inputs[7].default_value = (0.008, 0.02, 0.07, 1)
+    vo = nt.new('ShaderNodeTexVoronoi', i_Scale=60.0); nt.l.new(tc.outputs['Generated'], vo.inputs[0])
+    st = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=0.06, i_3=6.0, i_4=0.0); nt.l.new(vo.outputs['Distance'], st.inputs[0])
+    rn = nt.new('ShaderNodeMath', operation='GREATER_THAN', i_1=0.8); nt.l.new(vo.outputs['Color'], rn.inputs[0])
+    sm = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(st, sm); nt.ln(rn, sm, 0, 1)
+    ad = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='ADD'); nt.ln(sm, ad); nt.ln(g, ad, 2, 6); ad.inputs[7].default_value = (1, 1, 1, 1)
+    e = nt.new('ShaderNodeEmission', i_Strength=0.9); nt.ln(ad, e, 2, 0)
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(e, o)
+    return m
+
+
+def rug_mat():
+    m, nt = mat_new('rug')
+    tc = nt.new('ShaderNodeTexCoord'); nz = nt.new('ShaderNodeTexNoise', i_Scale=180.0, i_Detail=4.0); nt.l.new(tc.outputs['Object'], nz.inputs[0])
+    gr = nt.new('ShaderNodeTexGradient'); gr.gradient_type = 'SPHERICAL'
+    mpp = nt.new('ShaderNodeMapping'); mpp.inputs['Scale'].default_value = (0.6, 0.6, 0.6); nt.l.new(tc.outputs['Object'], mpp.inputs[0]); nt.ln(mpp, gr)
+    rings = nt.new('ShaderNodeMath', operation='PINGPONG', i_1=0.08); nt.ln(gr, rings)
+    rk = nt.new('ShaderNodeMapRange', i_1=0.06, i_2=0.075); nt.ln(rings, rk)
+    mx = nt.new('ShaderNodeMix', data_type='RGBA'); nt.ln(rk, mx); mx.inputs[6].default_value = (0.45, 0.02, 0.02, 1); mx.inputs[7].default_value = (0.62, 0.05, 0.03, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=1.0); nt.ln(mx, p, 2, 'Base Color')
+    p.inputs['Sheen Weight'].default_value = 0.8
+    bp = nt.new('ShaderNodeBump', i_Strength=0.5); nt.ln(nz, bp, 0, 'Height'); nt.ln(bp, p, 0, 'Normal')
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
+    return m
+
+
+def cyl(r, d, loc, mat, rot=(0, 0, 0), v=48):
+    bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=d, location=loc, rotation=rot, vertices=v)
+    o = bpy.context.object; o.data.materials.append(mat); bpy.ops.object.shade_smooth(); return o
+
+
+def tor(R, r, loc, mat, rot=(math.pi / 2, 0, 0)):
+    bpy.ops.mesh.primitive_torus_add(major_radius=R, minor_radius=r, location=loc, rotation=rot, major_segments=72, minor_segments=16)
+    o = bpy.context.object; o.data.materials.append(mat); bpy.ops.object.shade_smooth(); return o
+
+
+def fan_heater(x, y, sc=1.0):
+    before = set(bpy.data.objects)
+    chrome = principled_mat('chrome', (0.9, 0.9, 0.92), 0.12, metal=1.0)
+    dark = principled_mat('hdark', (0.03, 0.03, 0.035), 0.4, metal=0.6)
+    coil, nt = mat_new('coil')
+    gr = nt.new('ShaderNodeTexGradient'); gr.gradient_type = 'SPHERICAL'; tc = nt.new('ShaderNodeTexCoord')
+    mpp = nt.new('ShaderNodeMapping'); mpp.inputs['Scale'].default_value = (2.6, 2.6, 2.6); nt.l.new(tc.outputs['Object'], mpp.inputs[0]); nt.ln(mpp, gr)
+    cv = nt.new('ShaderNodeValue', name='coilE'); cv.outputs[0].default_value = 0.0
+    mm = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(gr, mm); nt.ln(cv, mm, 0, 1)
+    e = nt.new('ShaderNodeEmission'); e.inputs[0].default_value = (1.0, 0.33, 0.06, 1); nt.ln(mm, e, 0, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.5); p.inputs['Base Color'].default_value = (0.15, 0.05, 0.03, 1)
+    ad = nt.new('ShaderNodeAddShader'); nt.ln(p, ad, 0, 0); nt.ln(e, ad, 0, 1)
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(ad, o)
+    H = 1.55
+    cyl(0.32, 0.04, (x, y, 0.02), chrome)
+    cyl(0.025, H - 0.1, (x, y, (H - 0.1) / 2), chrome, v=16)
+    cyl(0.05, 0.12, (x, y, H - 0.38), dark, v=24)
+    hz = H
+    tor(0.42, 0.035, (x, y, hz), chrome)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.42, location=(x, y + 0.02, hz), segments=48, ring_count=24); bk = bpy.context.object
+    bk.scale = (1, 0.38, 1); bk.data.materials.append(dark); bpy.ops.object.shade_smooth()
+    cyl(0.4, 0.02, (x, y - 0.02, hz), coil, rot=(math.pi / 2, 0, 0), v=64)
+    for k in range(1, 8):
+        tor(0.055 * k, 0.006, (x, y - 0.07, hz), chrome)
+    for k in range(12):
+        a = k * math.pi / 6
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(x + 0.2 * math.cos(a), y - 0.07, hz + 0.2 * math.sin(a)), rotation=(0, -a, 0))
+        sp = bpy.context.object; sp.scale = (0.4, 0.008, 0.008); sp.data.materials.append(chrome)
+    cyl(0.06, 0.03, (x, y - 0.08, hz), chrome, rot=(math.pi / 2, 0, 0), v=24)
+    for ob in set(bpy.data.objects) - before:
+        ob.location = Vector((x, y, 0)) + (ob.location - Vector((x, y, 0))) * sc; ob.scale = ob.scale * sc
+    return (x, y, hz * sc)
+
+
 def sh_s08():
     global UPD
-    room = import_gltf(f'{A}/sf/room/scene.gltf')
-    for o in room:
-        if o.type == 'MESH' and ('Backdrop' in o.name):
-            o.hide_render = True
-    hz = import_gltf(f'{A}/sf/heater/scene.gltf')
-    root = [o for o in hz if o.parent is None][0]
-    root.location = (7.0, 8.6, 0.68); root.scale = (1.7, 1.7, 1.7); root.rotation_euler = (0, 0, math.radians(-145))
-    lm = bpy.data.materials.get('light')
-    lp = lm.node_tree.nodes.get('Principled BSDF') if lm else None
     w = bpy.data.worlds.new('W'); S.world = w; w.use_nodes = True
-    bg = w.node_tree.nodes['Background']; bg.inputs[0].default_value = (0.9, 0.95, 1.0, 1); bg.inputs[1].default_value = 1.6
-    bpy.ops.object.light_add(type='AREA', location=(0, -2, 14.4)); key = bpy.context.object; key.data.energy = 4200; key.data.size = 10
-    key.data.color = (0.92, 0.96, 1.0)
-    bpy.ops.object.light_add(type='POINT', location=(6.2, 7.6, 2.4)); hl = bpy.context.object; hl.data.shadow_soft_size = 1.2
-    hl.data.color = (1.0, 0.42, 0.12)
-    S.view_settings.exposure = -1.35
-    therm = thermometer(1.6, 2.6, 2.07)
-    # expanding heat waves
+    bg = w.node_tree.nodes['Background']; bg.inputs[0].default_value = (0.03, 0.05, 0.12, 1); bg.inputs[1].default_value = 0.6
+    wm = wall_mat()
+    bpy.ops.mesh.primitive_plane_add(size=1, location=(0, 1.0, 0)); fl = bpy.context.object; fl.scale = (12, 12, 1); fl.data.materials.append(wood_mat())
+    # back wall with window hole: build from 4 boxes
+    def wbox(x0, x1, z0, z1, y=4.0, t=0.15):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=((x0 + x1) / 2, y + t / 2, (z0 + z1) / 2)); b = bpy.context.object
+        b.scale = (x1 - x0, t, z1 - z0); b.data.materials.append(wm); return b
+    WX0, WX1, WZ0, WZ1 = -2.3, -0.4, 1.1, 2.9
+    wbox(-6, WX0, 0, 4.5); wbox(WX1, 6, 0, 4.5); wbox(WX0, WX1, 0, WZ0); wbox(WX0, WX1, WZ1, 4.5)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(-4.0, 0, 2.25)); lw_ = bpy.context.object; lw_.scale = (0.15, 12, 4.5); lw_.data.materials.append(wm)
+    # window: sky plane behind, frame + mullions
+    bpy.ops.mesh.primitive_plane_add(size=1, location=((WX0 + WX1) / 2, 4.6, (WZ0 + WZ1) / 2), rotation=(math.pi / 2, 0, 0)); sk = bpy.context.object
+    sk.scale = (WX1 - WX0 + 1.2, WZ1 - WZ0 + 1.2, 1); sk.data.materials.append(night_mat())
+    fm = principled_mat('wframe', (0.75, 0.78, 0.82), 0.4)
+    for (cx, cz, sx, sz) in [((WX0 + WX1) / 2, WZ0, WX1 - WX0 + 0.1, 0.07), ((WX0 + WX1) / 2, WZ1, WX1 - WX0 + 0.1, 0.07), (WX0, (WZ0 + WZ1) / 2, 0.07, WZ1 - WZ0),
+                             (WX1, (WZ0 + WZ1) / 2, 0.07, WZ1 - WZ0), ((WX0 + WX1) / 2, (WZ0 + WZ1) / 2, 0.04, WZ1 - WZ0), ((WX0 + WX1) / 2, (WZ0 + WZ1) / 2, WX1 - WX0, 0.04)]:
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(cx, 4.0, cz)); b = bpy.context.object; b.scale = (sx, 0.18, sz); b.data.materials.append(fm)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=((WX0 + WX1) / 2, 3.88, WZ0 - 0.04)); b = bpy.context.object; b.scale = (WX1 - WX0 + 0.3, 0.28, 0.05); b.data.materials.append(fm)
+    # skirting
+    sm_ = principled_mat('skirt', (0.85, 0.85, 0.88), 0.5)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 3.97, 0.06)); b = bpy.context.object; b.scale = (12, 0.06, 0.12); b.data.materials.append(sm_)
+    # rug
+    bpy.ops.mesh.primitive_cylinder_add(radius=1.75, depth=0.025, location=(0.7, 1.4, 0.0125), vertices=96); rg = bpy.context.object; rg.data.materials.append(rug_mat())
+    hx, hy, hz = fan_heater(1.1, 2.2, 1.3)
+    bpy.ops.mesh.primitive_plane_add(size=1, location=(0, 0, 4.5)); cl_ = bpy.context.object; cl_.scale = (12, 12, 1); cl_.data.materials.append(wm)
+    therm = thermometer(-3.0, 3.75, 1.2, 1.1)
+    # moonlight + fill + heater light
+    bpy.ops.object.light_add(type='AREA', location=(-1.35, 4.5, 2.0)); moon = bpy.context.object; moon.data.energy = 120; moon.data.size = 1.8
+    moon.rotation_euler = (math.radians(-80), 0, 0); moon.data.color = (0.55, 0.7, 1.0)
+    bpy.ops.object.light_add(type='AREA', location=(0.5, -3.0, 4.2)); fill = bpy.context.object; fill.data.energy = 160; fill.data.size = 6
+    fill.rotation_euler = (math.radians(40), 0, 0); fill.data.color = (0.5, 0.62, 1.0)
+    bpy.ops.object.light_add(type='POINT', location=(hx, hy - 0.45, hz)); hl = bpy.context.object; hl.data.shadow_soft_size = 0.35
+    hl.data.color = (1.0, 0.38, 0.1)
+    bpy.ops.object.light_add(type='AREA', location=(0.8, 1.0, 4.3)); amb = bpy.context.object; amb.data.size = 8; amb.data.color = (1.0, 0.25, 0.12)
+    # heat shimmer waves
     hm = bpy.data.materials.new('heatw'); hm.use_nodes = True; nt = NT(hm); nt.n.clear()
-    lw = nt.new('ShaderNodeLayerWeight', i_Blend=0.35)
-    em = nt.new('ShaderNodeEmission', i_Strength=2.5); em.inputs[0].default_value = (1.0, 0.45, 0.12, 1)
+    lw = nt.new('ShaderNodeLayerWeight', i_Blend=0.3)
+    em = nt.new('ShaderNodeEmission', i_Strength=1.2); em.inputs[0].default_value = (1.0, 0.4, 0.1, 1)
     tr = nt.new('ShaderNodeBsdfTransparent'); mx = nt.new('ShaderNodeMixShader')
     av = nt.new('ShaderNodeValue', name='hwA'); mul = nt.new('ShaderNodeMath', operation='MULTIPLY')
     nt.l.new(lw.outputs['Facing'], mul.inputs[0]); nt.ln(av, mul, 0, 1)
@@ -1122,47 +1235,33 @@ def sh_s08():
     nt.ln(pw, mx, 0, 0); nt.ln(tr, mx, 0, 1); nt.ln(em, mx, 0, 2)
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(mx, o)
     waves = []
-    for k in range(4):
-        bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, location=(6.6, 8.0, 1.9), segments=48, ring_count=24)
+    for k in range(3):
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=1.0, location=(hx, hy - 0.2, hz), segments=48, ring_count=24)
         s = bpy.context.object; s.visible_shadow = False
         m2 = hm.copy(); m2.name = f'heatw{k}'; m2.node_tree.nodes['hwA'].name = f'hwA{k}'
         s.data.materials.append(m2); waves.append(s)
-    # drifting warm sparks
-    spm = glow_mat('spark', (1.0, 0.55, 0.2), 9.0, 'spA')
-    sparks = []; rs = random.Random(3)
-    for k in range(40):
-        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.035, segments=8, ring_count=6); sp = bpy.context.object
-        sp.data.materials.append(spm); sp.visible_shadow = False
-        sparks.append((sp, rs.uniform(0, math.tau), rs.uniform(-0.3, 1.0), rs.random(), rs.uniform(0.6, 1.4)))
-    c = camera(24, (0.05, 200))
+    S.view_settings.exposure = 0.0
+    c = camera(20, (0.05, 200))
     def upd(f):
         T = (f - 1) / (NF - 1); t = eio(T)
-        loc = Vector((lerp(-3.0, -0.5, t), lerp(-9.5, -5.0, t), lerp(6.0, 4.6, t)))
-        look(c, loc, Vector((lerp(4.0, 5.2, t), lerp(6.0, 7.2, t), lerp(2.4, 2.3, t))))
-        on = ease((f - 14) / 16)
-        if lp:
-            lp.inputs['Emission Strength'].default_value = 0.2 + 22 * on
-            lp.inputs['Emission Color'].default_value = (1.0, lerp(0.2, 0.35, on), 0.05, 1)
-        hl.data.energy = 30 + 2600 * on
-        warm = ease((f - 25) / 75)
-        bg.inputs[0].default_value = (lerp(0.9, 1.0, warm), lerp(0.95, 0.82, warm), lerp(1.0, 0.68, warm), 1)
-        key.data.color = (lerp(0.92, 1.0, warm), lerp(0.96, 0.86, warm), lerp(1.0, 0.74, warm))
-        therm.scale.z = lerp(0.15, 0.95, ease((f - 25) / 75))
+        loc = Vector((lerp(2.3, 1.7, t), lerp(-3.0, -2.2, t), lerp(2.1, 1.9, t)))
+        look(c, loc, Vector((lerp(-0.5, -0.2, t), 3.0, lerp(1.5, 1.45, t))))
+        on = ease((f - 12) / 18)
+        setv('coilE', 18 * on)
+        hl.data.energy = 5 + 450 * on
+        warm = ease((f - 25) / 70)
+        amb.data.energy = 220 * warm
+        bg.inputs[0].default_value = (lerp(0.03, 0.12, warm), lerp(0.05, 0.04, warm), lerp(0.12, 0.04, warm), 1)
+        fill.data.color = (lerp(0.5, 1.0, warm), lerp(0.62, 0.45, warm), lerp(1.0, 0.35, warm))
+        therm.scale.z = lerp(0.12, 0.9, ease((f - 25) / 75))
         for k, s in enumerate(waves):
-            u = ((f - 22) * 0.012 + k * 0.25)
-            if f < 22 + 0: u = -1
+            u = ((f - 22) * 0.012 + k * 0.33)
             ph = u % 1.0 if u >= 0 else 0
-            r = lerp(0.6, 11.0, ph)
-            s.scale = (r, r, r * 0.7)
-            setv(f'hwA{k}', (math.sin(math.pi * ph) * 0.9 * on) if u >= 0 else 0.0)
-        setv('spA', on)
-        for sp, a, h0, ph, sc in sparks:
-            u = (ph + f * 0.008 * sc) % 1.0
-            rr = lerp(0.5, 6.5, u)
-            sp.location = (6.6 + rr * math.cos(a) * 0.9, 8.0 + rr * math.sin(a) * 0.6 - u * 2.5, 1.2 + h0 + u * 3.0 + 0.2 * math.sin(f * 0.1 + a * 5))
-            sp.scale = [math.sin(math.pi * u) * 1.2 + 0.01] * 3
-        trk('heater', f, (6.8, 8.4, 3.2)); trk('therm', f, (1.6, 2.6, 2.07 + 0.25 + 1.3))
-        trk('therm_top', f, (1.6, 2.6, 2.32 + 1.0 * therm.scale.z))
+            r = lerp(0.5, 6.0, ph)
+            s.scale = (r, r * 0.8, r * 0.8)
+            setv(f'hwA{k}', (math.sin(math.pi * ph) * 0.25 * on) if f >= 22 else 0.0)
+        trk('heater', f, (hx, hy, hz + 0.45)); trk('therm', f, (-3.0, 3.75, 1.2 + 0.25 + 1.1))
+        trk('therm_top', f, (-3.0, 3.75, 1.45 + 1.0 * therm.scale.z))
     UPD = upd
 
 # ======================================================================= build + render
@@ -1181,7 +1280,7 @@ if SID in ('S01', 'S03', 'S04', 'S05', 'S06', 'S07', 'S09', 'S10', 'S11', 'S12')
 if os.environ.get('NOEMS'):
     pass
 for m in bpy.data.materials:
-    try: m.cycles.emission_sampling = 'NONE' if (m.name.startswith(('cold', 'wind', 'upw', 'spark', 'heatw', 'boxm', 'indout', 'indshift', 'citym', 'backdrop'))) else m.cycles.emission_sampling
+    try: m.cycles.emission_sampling = 'NONE' if (m.name.startswith(('cold', 'wind', 'upw', 'spark', 'heatw', 'boxm', 'indout', 'indshift', 'citym', 'backdrop', 'hima', 'nightsky', 'coil', 'heatw', 'ocean', 'surf', 'earth'))) else m.cycles.emission_sampling
     except Exception: pass
 
 
