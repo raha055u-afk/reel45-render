@@ -2254,16 +2254,19 @@ def add_clip(m, vname='clipz', above=True, axis='Z'):
 def grain_mat(name='grain'):
     """heap of rice/wheat grains: fine voronoi bump + colour jitter"""
     m, nt = mat_new(name)
-    tc = nt.new('ShaderNodeTexCoord')
-    vo = nt.new('ShaderNodeTexVoronoi', i_Scale=140.0); nt.l.new(tc.outputs['Object'], vo.inputs['Vector'])
+    tc = nt.new('ShaderNodeNewGeometry')          # world-space so grain size is independent of object scale (~7 mm)
+    vo = nt.new('ShaderNodeTexVoronoi', i_Scale=140.0); nt.l.new(tc.outputs['Position'], vo.inputs['Vector'])
     vo.feature = 'F1'
-    vo2 = nt.new('ShaderNodeTexVoronoi', i_Scale=140.0); nt.l.new(tc.outputs['Object'], vo2.inputs['Vector']); vo2.feature = 'DISTANCE_TO_EDGE'
+    vo2 = nt.new('ShaderNodeTexVoronoi', i_Scale=140.0); nt.l.new(tc.outputs['Position'], vo2.inputs['Vector']); vo2.feature = 'DISTANCE_TO_EDGE'
     cr = nt.new('ShaderNodeValToRGB'); nt.l.new(vo.outputs['Color'], cr.inputs[0])
     cr.color_ramp.elements[0].color = (0.26, 0.15, 0.05, 1); cr.color_ramp.elements[1].color = (0.46, 0.31, 0.12, 1)
     p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.55)
     nt.l.new(cr.outputs[0], p.inputs['Base Color'])
     mr = nt.new('ShaderNodeMapRange', i_1=0.0, i_2=0.18, i_3=0.0, i_4=1.0); nt.l.new(vo2.outputs['Distance'], mr.inputs[0])
-    bp = nt.new('ShaderNodeBump', i_Strength=0.9, i_Distance=0.004); nt.ln(mr, bp, 0, 'Height'); nt.ln(bp, p, 0, 'Normal')
+    bp = nt.new('ShaderNodeBump', i_Strength=0.9, i_Distance=0.004); nt.ln(mr, bp, 0, 'Height')
+    nz = nt.new('ShaderNodeTexNoise', i_Scale=1.6, i_Detail=5.0, i_Roughness=0.6); nt.l.new(tc.outputs['Position'], nz.inputs['Vector'])   # slump ripples
+    bp2 = nt.new('ShaderNodeBump', i_Strength=0.35, i_Distance=0.08); nt.ln(nz, bp2, 0, 'Height'); nt.ln(bp2, bp, 0, 'Normal')
+    nt.ln(bp, p, 0, 'Normal')
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
     m['smart_done'] = 1
     return m
@@ -2908,6 +2911,7 @@ def sh_s14():
     world_hdri('kloofendal_48d_partly_cloudy_puresky', 1.0, math.radians(120))
     sun(76, 120, 7.0, (1.0, 0.90, 0.75), 0.6)
     G = build_golghar(doors=(0, 180), door_open=0.6, plaque=False)
+    for o in G.get('stairs', []): o.hide_render = True      # buttress band would poke through the shell from inside
     gh_grounds()
     heap = grain_heap('heap0', 1.6, 0.65, (0.6, -0.4, GH['PL']))
     zt = GH['ZT'] + GH['PL']
@@ -2933,6 +2937,7 @@ def sh_s15():
     world_hdri('kloofendal_48d_partly_cloudy_puresky', 1.0, math.radians(120))
     sun(30, 30, 6.0, (1.0, 0.85, 0.65), 1.0)
     G = build_golghar(doors=(0, 180), door_open=0.55, plaque=False)
+    for o in G.get('stairs', []): o.hide_render = True      # buttress band would poke through the shell from inside
     gh_grounds()
     rin = GH['R0'] - 3.4
     area('doorfill', (GH['R0'] - 1.0, 0, 1.9), (0, 0, 0.6), 9000, (1.0, 0.84, 0.62), 1.6, 'RECTANGLE')
