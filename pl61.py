@@ -2171,9 +2171,9 @@ def gh_grounds(r_plaza=34.0, size=900.0, lawn=True, modern=True, old=False):
         # low red-brick kerb ring + hedges
         kerb = lathe('gh_kerb', [(r_plaza, 0), (r_plaza + 0.35, 0), (r_plaza + 0.35, 0.45), (r_plaza, 0.45), (r_plaza, 0)], 160,
                      principled_mat('gh_kerbm', (0.30, 0.14, 0.10), 0.8), cap_bot=False)
-        hm = principled_mat('hedge', (0.05, 0.12, 0.03), 0.85)
+        hm = hedge_mat()
         hedge = lathe('gh_hedge', [(r_plaza + 0.5, 0), (r_plaza + 1.6, 0), (r_plaza + 1.6, 0.9), (r_plaza + 0.5, 0.9), (r_plaza + 0.5, 0)], 160, hm, cap_bot=False)
-        _disp(hedge, 0.6, 0.18, 2, 3)
+        _disp(hedge, 0.35, 0.30, 3, 3)
         out += [kerb, hedge]
         out += gh_lamps(r_plaza - 1.2)
         out += gh_trees()
@@ -2340,6 +2340,25 @@ def gh_door_tunnel(az, mat, w=1.7, h=2.7, name='dtun'):
     th = box(name + '_th', (r1 - r0, w + 0.02, GH['PL']), ((r0 + r1) / 2, 0, GH['PL'] / 2 - 0.005), mat)
     th.parent = ob; th.matrix_parent_inverse.identity()
     return ob
+
+
+def hedge_mat(name='hedge'):
+    """clipped ficus/duranta hedge: leafy voronoi clumps, colour variation, deep bump"""
+    m, nt = mat_new(name)
+    tc = nt.new('ShaderNodeTexCoord')
+    vo = nt.new('ShaderNodeTexVoronoi', i_Scale=9.0); nt.l.new(tc.outputs['Object'], vo.inputs['Vector'])
+    no = nt.new('ShaderNodeTexNoise', i_Scale=1.2, i_Detail=4.0); nt.l.new(tc.outputs['Object'], no.inputs['Vector'])
+    cr = nt.new('ShaderNodeValToRGB'); nt.l.new(vo.outputs['Distance'], cr.inputs[0])
+    cr.color_ramp.elements[0].color = (0.10, 0.20, 0.04, 1); cr.color_ramp.elements[1].color = (0.015, 0.035, 0.01, 1)
+    cr.color_ramp.elements[1].position = 0.75
+    mx = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY'); nt.l.new(no.outputs['Fac'], mx.inputs[0])
+    nt.l.new(cr.outputs[0], mx.inputs[6]); mx.inputs[7].default_value = (0.75, 0.9, 0.55, 1)
+    p = nt.new('ShaderNodeBsdfPrincipled', i_Roughness=0.6); nt.l.new(mx.outputs[2], p.inputs['Base Color'])
+    p.inputs['Subsurface Weight'].default_value = 0.15
+    bp = nt.new('ShaderNodeBump', i_Strength=1.0, i_Distance=0.06); nt.l.new(vo.outputs['Distance'], bp.inputs['Height']); nt.ln(bp, p, 0, 'Normal')
+    o = nt.new('ShaderNodeOutputMaterial'); nt.ln(p, o)
+    m['smart_done'] = 1
+    return m
 
 # ======================================================================= reel61 production shots A (S01-S09)
 SERIF = f'{A}/fonts/serif.ttf'
@@ -2721,6 +2740,7 @@ def sh_s09():
     global UPD
     G = gh_day('kloofendal_48d_partly_cloudy_puresky', 32, 150, 5.0, cut=('x', 0.0), doors=(90, 270), plaque=False)
     area('infill', (8, 0, 14), (0, 0, 10), 4000, (1.0, 0.92, 0.82), 10.0)
+    clear_trees([lv((74, -8, 0), (0, 0, 0), k / 10.0) for k in range(11)] + [lv((66, 10, 0), (0, 0, 0), k / 10.0) for k in range(11)], 12.0)
     c = camera(26, (0.3, 6000))
     def upd(f):
         u = eio(f / NF)
@@ -2985,6 +3005,7 @@ def sh_s19():
     if m:
         for n in m.node_tree.nodes:
             if n.type == 'BSDF_PRINCIPLED': n.inputs['Emission Strength'].default_value = 6.0
+    clear_trees([(r_ * math.cos(math.radians(a_)), r_ * math.sin(math.radians(a_))) for a_ in range(-130, -45, 5) for r_ in (34, 42, 50, 58, 66)], 9.0)
     c = camera(26, (0.5, 9000))
     def upd(f):
         u = eio(f / NF)
