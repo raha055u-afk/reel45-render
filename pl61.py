@@ -2514,12 +2514,12 @@ def tabletop(w=1.9, d=1.0, z=0.76, loc=(0, 0)):
 def sh_s01():
     global UPD
     G = gh_day('kloofendal_48d_partly_cloudy_puresky', 13, 135, 5.0, (1.0, 0.74, 0.50), 0.8, haze=(0.90, 0.78, 0.66), hk=1 / 900.0)
-    clear_trees([lv((-22, -52, 0), (0, 0, 0), k / 10.0) for k in range(11)], 9.0)
-    c = camera(22, (0.3, 8000))
+    clear_trees([lv((-40, -84, 0), (0, 0, 0), k / 14.0) for k in range(15)], 11.0)
+    c = camera(16, (0.2, 8000))
     def upd(f):
-        u = eio(f / NF)
-        look(c, lv((-22, -52, 0.8), (-15, -43, 1.4), u), lv((0, 0, 15.0), (0, 0, 13.5), u), math.radians(lerp(-3.0, 0.0, u)))
-        c.data.lens = lerp(19, 21, u)
+        t = clamp(f / NF); u = 1 - (1 - t) ** 2.6                      # speed ramp: rush in, then glide
+        look(c, lv((-40, -84, 0.45), (-17, -39, 5.5), u), lv((0, 0, 7.0), (0, 0, 14.0), u), lerp(-7.0, 0.0, eio(t)))
+        c.data.lens = lerp(16, 19, u)
         trk('top', f, (0, 0, GH['HT'] + GH['PL']))
     UPD = upd
 
@@ -2740,8 +2740,8 @@ def sh_s08():
     rings = [lathe(f'sring{k}', [(1.0, 0.0), (1.006, 0.0), (1.006, 0.10), (1.0, 0.10), (1.0, 0.0)], 128, bamboo, cap_bot=False) for k in range(12)]
     men = [worker(f'wk{i}', (GH['R0'] + 3 + 2 * (i % 2), -10 + 5 * i, 0), 90 + 20 * i, 'carry') for i in range(int(os.environ.get('NWK', 4)))]
     heapb = [box(f'brk{i}', (1.2, 0.8, 0.5), (GH['R0'] + 5 + (i % 3) * 1.6, -14 + (i // 3) * 1.4, 0.25), bm) for i in range(6)]
-    clear_trees([lv((44, -46, 0), (0, 0, 0), k / 10.0) for k in range(11)], 10.0)
-    c = camera(26, (0.3, 6000))
+    clear_trees([(r_ * math.cos(math.radians(a_)), r_ * math.sin(math.radians(a_))) for a_ in range(-85, -5, 5) for r_ in (30, 38, 46, 54)], 9.0)
+    c = camera(20, (0.3, 6000))
     T_DONE = 112
     def upd(f):
         u = eio(f / NF)
@@ -2762,8 +2762,11 @@ def sh_s08():
             zr = max(0.3, zc - 1.7 * k); rr = gh_r(max(zr - GH['PL'], 0)) + 1.2
             rr = gh_r(max(zc - GH['PL'] - 1.0, 0)) + 1.2 if zr > zc - 3.5 else gh_r(max(zr - GH['PL'], 0)) + 1.2
             rg.scale = (rr, rr, 1); rg.location.z = zr; rg.hide_render = done
-        for m in men + heapb: m.hide_render = done
-        look(c, lv((36, -36, 14), (30, -38, 9), u), lv((0, 0, 9), (0, 0, 13), u)); c.data.lens = lerp(20, 22, u)
+        for m in men + heapb:
+            for o_ in [m] + kids(m): o_.hide_render = done
+        ang = math.radians(lerp(-75, -20, eio(clamp(f / 112.0))) + 8 * eio(clamp((f - 112) / 38.0)))
+        k_ = eio(clamp(f / 112.0)); rr_ = lerp(38, 41, k_); zz = lerp(10.0, 11.0, k_) + 6.0 * eio(clamp((f - 112) / 38.0))
+        look(c, Vector((rr_ * math.cos(ang), rr_ * math.sin(ang), zz)), Vector((0, 0, lerp(1.5, 13.0, k_)))); c.data.lens = lerp(20, 21, k_)
         trk('top', f, (0, 0, GH['HT'] + GH['PL']))
     UPD = upd
 
@@ -2773,11 +2776,12 @@ def sh_s09():
     global UPD
     G = gh_day('kloofendal_48d_partly_cloudy_puresky', 32, 150, 5.0, cut=('x', 0.0), doors=(90, 270), plaque=False)
     area('infill', (8, 0, 14), (0, 0, 10), 4000, (1.0, 0.92, 0.82), 10.0)
-    clear_trees([lv((74, -8, 0), (0, 0, 0), k / 10.0) for k in range(11)] + [lv((66, 10, 0), (0, 0, 0), k / 10.0) for k in range(11)], 12.0)
+    clear_trees([(r_ * math.cos(math.radians(a_)), r_ * math.sin(math.radians(a_))) for a_ in range(-30, 30, 4) for r_ in (28, 38, 48, 58, 68, 78)], 10.0)
     c = camera(26, (0.3, 6000))
     def upd(f):
         u = eio(f / NF)
-        look(c, lv((74, -8, 13), (66, 10, 15), u), lv((0, 0, 13.5), (0, 0, 14.0), u)); c.data.lens = lerp(24, 26, u)
+        ang = math.radians(lerp(-24, 22, u)); rr_ = lerp(76, 64, u)
+        look(c, Vector((rr_ * math.cos(ang), rr_ * math.sin(ang), lerp(10, 16, u))), Vector((0, 0, lerp(12.5, 14.0, u)))); c.data.lens = lerp(24, 26, u)
         trk('top', f, (0, 0, GH['HT'] + GH['PL'])); trk('base', f, (0, 0, GH['PL']))
         trk('wall_o', f, (0, -GH['R0'], 1.2)); trk('wall_i', f, (0, -GH['R0'] + 3.6, 1.2))
         trk('mid', f, (0, 0, 8.0))
@@ -2806,7 +2810,7 @@ def walker_upd(men, P, f, s0s, speed, down=False):
         s = s0 + (-1 if down else 1) * speed * f
         p = path_pt(P, s); d = path_dir(P, s) * (-1 if down else 1)
         m.location = p + Vector((0, 0, 0.02 + 0.03 * abs(math.sin(f * 0.42 + s0))))
-        m.rotation_euler = (0, 0, math.atan2(d.y, d.x) - math.pi / 2)
+        m.rotation_euler = (0, 0, math.atan2(d.y, d.x) + math.pi / 2)
         arm = bpy.data.objects.get(m['arm']) if m.get('arm') else None
         if arm: set_pose(arm, CL_A, CL_B, 0.5 + 0.5 * math.sin(f * 0.42 + s0))
 
@@ -2827,17 +2831,18 @@ def sh_s10():
     G = gh_day('kloofendal_48d_partly_cloudy_puresky', 26, 130, 5.5, old=True, plaque=False)
     P = G['paths'][0]
     men = [worker(f'wk{i}', (0, 0, 0), 0, 'carry') for i in range(int(os.environ.get('NWK', 4)))]
-    s0s = [4.0, 11.0, 18.5, 25.0]
-    n_ = Vector((P[16].x, P[16].y, 0)).normalized(); t_ = path_dir(P, 16)
-    c = camera(30, (0.1, 5000))
+    s0s = [12.0, 18.0, 24.5, 31.0]
+    c = camera(22, (0.05, 5000))
     def upd(f):
         u = eio(f / NF)
         walker_upd(men, P, f, s0s, 0.075)
-        lead = path_pt(P, 22 + 0.075 * f)
-        cam = path_pt(P, 2) + n_ * lerp(9.0, 7.0, u) - t_ * 3.0 + Vector((0, 0, lerp(1.6, 3.8, u)))
-        look(c, cam, lead + Vector((0, 0, 1.0))); c.data.lens = lerp(30, 34, u)
-        dof(c, (cam - path_pt(P, 12 + 0.075 * f)).length, 5.6)
-        trk('sack', f, tuple(path_pt(P, 11 + 0.075 * f) + Vector((0, 0, 2.0))))
+        sc = 12.0 + 0.075 * f - lerp(5.0, 7.5, u)                     # camera trails the last porter
+        pc = path_pt(P, sc); out = Vector((pc.x, pc.y, 0)).normalized()
+        cam = pc + out * 0.25 + Vector((0, 0, lerp(1.25, 1.7, u)))
+        tg = path_pt(P, sc + 16) + Vector((0, 0, lerp(2.6, 3.4, u)))
+        look(c, cam, tg, lerp(-4.0, 2.0, u)); c.data.lens = lerp(22, 24, u)
+        dof(c, (cam - path_pt(P, 12 + 0.075 * f)).length + 0.3, 4.0)
+        trk('sack', f, tuple(path_pt(P, 18 + 0.075 * f) + Vector((0, 0, 2.0))))
     UPD = upd
 
 
@@ -2853,8 +2858,7 @@ def sh_s11():
     c = camera(26, (0.5, 6000))
     def upd(f):
         u = eio(f / NF); t = f / 25.0
-        a = math.radians(lerp(-120, -78, u))
-        look(c, Vector((52 * math.cos(a), 52 * math.sin(a), lerp(70, 58, u))), Vector((0, 0, 9))); c.data.lens = 26
+        look(c, Vector((0, 0, lerp(84, 72, u))), Vector((0, 0.001, 0)), lerp(-20, 25, u)); c.data.lens = 24
         setv('fuA', ease(f / 14.0)); setv('fdA', ease((f - 10) / 14.0))
         setv('fuS', t * 0.12); setv('fdS', t * 0.12)
         walker_upd(menU, PN, f, [20, 60, 100], 0.12)
@@ -2971,7 +2975,7 @@ def sh_s16():
         u = eio(f / NF)
         op = 0.8 * ease(clamp((f - 12) / 40.0))
         hinge.rotation_euler.z = math.radians(hinge['sign'] * 100 * op)
-        look(c, lv((GH['R0'] + 7.5, -5.5, 1.6), (GH['R0'] + 6.0, -3.6, 1.7), u), (GH['R0'] + 0.3, 0.3, 1.6)); c.data.lens = lerp(28, 32, u)
+        look(c, lv((GH['R0'] + 9.5, -6.5, 0.45), (GH['R0'] + 4.6, -1.8, 0.9), u), (GH['R0'] + 0.3, 0.3, lerp(2.2, 1.8, u))); c.data.lens = lerp(20, 22, u)
         trk('door', f, (GH['R0'] + 0.5, 0.4, 1.8))
     UPD = upd
 
@@ -3046,13 +3050,19 @@ def sh_s19():
     if m:
         for n in m.node_tree.nodes:
             if n.type == 'BSDF_PRINCIPLED': n.inputs['Emission Strength'].default_value = 6.0
-    clear_trees([(r_ * math.cos(math.radians(a_)), r_ * math.sin(math.radians(a_))) for a_ in range(-130, -45, 5) for r_ in (34, 42, 50, 58, 66)], 9.0)
+    clear_trees([(r_ * math.cos(math.radians(a_)), r_ * math.sin(math.radians(a_))) for a_ in range(-135, -45, 5) for r_ in (30, 36, 42, 50, 58, 66)], 9.0)
+    def _cp(f):
+        u = eio(f / NF); a = math.radians(lerp(-125, -55, u)); r = lerp(36, 105, u ** 1.2)
+        return Vector((r * math.cos(a), r * math.sin(a), 0))
+    cps = [_cp(f) for f in range(0, 120, 4)]
+    for nm in [o.name for o in bpy.data.objects if o.name.startswith('lp_') and min((Vector(((o.matrix_world @ Vector(o.bound_box[0])).x * 0.5 + (o.matrix_world @ Vector(o.bound_box[6])).x * 0.5, (o.matrix_world @ Vector(o.bound_box[0])).y * 0.5 + (o.matrix_world @ Vector(o.bound_box[6])).y * 0.5, 0)) - p).length for p in cps) < 9.0]:
+        bpy.data.objects.remove(bpy.data.objects[nm])
     c = camera(26, (0.5, 9000))
     def upd(f):
         u = eio(f / NF)
-        a = math.radians(lerp(-120, -60, u))
-        r = lerp(55, 100, u)
-        look(c, Vector((r * math.cos(a), r * math.sin(a), lerp(8, 42, u))), Vector((0, 0, lerp(15, 11, u)))); c.data.lens = lerp(24, 28, u)
+        a = math.radians(lerp(-125, -55, u))
+        r = lerp(36, 105, u ** 1.2)
+        look(c, Vector((r * math.cos(a), r * math.sin(a), lerp(1.6, 46, u ** 1.4))), Vector((0, 0, lerp(19, 11, u)))); c.data.lens = lerp(18, 28, u)
         trk('top', f, (0, 0, GH['HT'] + GH['PL']))
     UPD = upd
 
