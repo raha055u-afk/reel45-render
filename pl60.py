@@ -2016,7 +2016,8 @@ class Rain:
         self.ob.visible_shadow = False; self.ob.visible_diffuse = False; self.ob.visible_glossy = False; self.ob.visible_transmission = False
         self.near = near
 
-    def update(self, t, cam, wind=(4.0, 0.0), fwd=14.0):
+    def update(self, t, cam, wind=(4.0, 0.0), fwd=None):
+        fwd = fwd or getattr(self, 'fwd', 14.0)
         cm = cam.matrix_basis.copy() if cam.parent is None else cam.matrix_world; cp = np.array(cm.translation, np.float32)
         fw = np.array((cm.to_3x3() @ Vector((0, 0, -1))).normalized(), np.float32)
         centre = cp + fw * fwd
@@ -2808,16 +2809,17 @@ def sh_s12():
     global UPD
     R = storm_set(shr=False, rope=False)
     p0 = Vector((math.cos(math.radians(-100)) * 5.15, math.sin(math.radians(-100)) * 5.15, Z_AMLA + 1.44))
-    dy = diya_lamp('dyM', p0, 1.6, 1.0, 18)
-    dy2 = diya_lamp('dyM2', p0 + Vector((-0.9, 0.25, 0)), 1.6, 1.0, 18)
-    dy3 = diya_lamp('dyM3', p0 + Vector((1.0, 0.3, 0)), 1.6, 1.0, 18)
+    dy = diya_lamp('dyM', p0, 1.6, 1.0, 7)
+    dy2 = diya_lamp('dyM2', p0 + Vector((-0.9, 0.25, 0)), 1.6, 1.0, 7)
+    dy3 = diya_lamp('dyM3', p0 + Vector((1.0, 0.3, 0)), 1.6, 1.0, 7)
     c = camera(60, (0.01, 9000))
     dof(c, 0.75, 2.0)
-    rain = Rain(n=9000, box=(5, 5, 5), length=0.35, width=0.0018, speed=8.0, near=0.12)
+    rain = Rain(n=7000, box=(5, 5, 5), length=0.5, width=0.0014, speed=8.0, near=0.12)
+    setv('rainE', 1.3); setv('rainA', 0.55); rain.fwd = 1.3
     fl = [(60, 0.6, 80)]
     def upd(f):
         t = f / 25.0; u = eio(f / NF)
-        look(c, p0 + lv((0.18, -0.95, 0.16), (0.08, -0.62, 0.15), u), p0 + Vector((0.05, 0, 0.17)))
+        look(c, p0 + lv((0.18, -0.95, 0.12), (0.08, -0.62, 0.12), u), p0 + Vector((0.05, 0, 0.24)))
         c.data.dof.focus_distance = (c.location - (p0 + Vector((0.08, 0, 0.2)))).length
         for i, d_ in enumerate((dy, dy2, dy3)): flicker(d_, f, i * 3 + 1, 1.7)
         upd_storm(R, f, t, fl, 1.4, rain, c, wind=(1.8, 0.5))
@@ -2857,6 +2859,7 @@ def sh_s13():
 def sh_s14():
     global UPD
     R = day_set('belfast_sunset_puresky', sun_el=5, sun_az=95, strength=0.9, sun_k=3.0)
+    if 'shrine3' in bpy.data.objects: bpy.data.objects['shrine3'].location = (48.0, 22.0, bpy.data.objects['shrine3'].location.z)
     for m in ('khondalite', 'laterite', 'lime_white', 'paving', 'wallstone'):
         setv('wet', 0.85, [bpy.data.materials[m]] if m in bpy.data.materials else None)
     cols = [((0.92, 0.9, 0.82), (0.85, 0.4, 0.05)), ((0.85, 0.3, 0.05), (0.92, 0.9, 0.82)), ((0.75, 0.08, 0.05), (0.9, 0.85, 0.75)), ((0.95, 0.75, 0.1), (0.85, 0.82, 0.75))]
