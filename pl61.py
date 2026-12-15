@@ -1437,7 +1437,7 @@ SERV_POSES = {
 SERV_ORDER = ['Spine', 'Head', 'LeftArm', 'LeftForeArm', 'RightArm', 'RightForeArm', 'LeftUpLeg', 'LeftLeg', 'RightUpLeg', 'RightLeg']
 
 
-def servitor(name, loc, face_deg=0.0, pose='stand', scale=1.0, top_col=(0.85, 0.82, 0.74), bot_col=(0.75, 0.32, 0.06), wet=True):
+def servitor(name, loc, face_deg=0.0, pose='stand', scale=1.0, top_col=(0.85, 0.82, 0.74), bot_col=(0.75, 0.32, 0.06), wet=True, flat=False):
     root = import_gltf(f'{A}/sf/man2/scene.gltf', name=name)
     arm = None
     for o in bpy.data.objects:
@@ -1454,7 +1454,17 @@ def servitor(name, loc, face_deg=0.0, pose='stand', scale=1.0, top_col=(0.85, 0.
                 if p:
                     p = p[0]; bc = p.inputs['Base Color']
                     col = top_col if 'top' in nm_ else (bot_col if 'bottom' in nm_ else (0.08, 0.06, 0.05))
-                    if bc.links:
+                    if flat:   # replace modern texture with hand-spun cotton: weave noise + grime, barefoot
+                        if 'shoes' in nm_: col = (0.30, 0.17, 0.11)
+                        nz = nt.new('ShaderNodeTexNoise', i_Scale=60.0, i_Detail=6.0)
+                        nz2 = nt.new('ShaderNodeTexNoise', i_Scale=3.0, i_Detail=3.0)
+                        mx = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', i_0=0.35); nt.ln(nz, mx, 0, 7); mx.inputs[6].default_value = (*col, 1)
+                        mx2 = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', i_0=0.5); nt.ln(mx, mx2, 2, 6); nt.ln(nz2, mx2, 0, 7)
+                        for l_ in list(bc.links): nt.l.remove(l_)
+                        nt.l.new(mx2.outputs[2], bc)
+                        p.inputs['Roughness'].default_value = 0.9
+                        if 'Sheen Weight' in p.inputs: p.inputs['Sheen Weight'].default_value = 0.4
+                    elif bc.links:
                         hs = nt.new('ShaderNodeHueSaturation', i_Saturation=0.0, i_Value=1.6); nt.l.new(bc.links[0].from_socket, hs.inputs['Color'])
                         mx = nt.new('ShaderNodeMix', data_type='RGBA', blend_type='MULTIPLY', i_0=1.0); nt.ln(hs, mx, 0, 6); mx.inputs[7].default_value = (*col, 1)
                         nt.l.new(mx.outputs[2], bc)
@@ -2280,7 +2290,7 @@ def grain_heap(name, r, h, loc=(0, 0, 0), half=None, mat=None, seg=96):
 
 
 def worker(name, loc, face=0.0, pose='carry', sack=True, cloth=((0.86, 0.83, 0.74), (0.80, 0.74, 0.62)), scale=1.0):
-    root = servitor(name, loc, face, pose, scale, cloth[0], cloth[1], wet=False)
+    root = servitor(name, loc, face, pose, scale, cloth[0], cloth[1], wet=False, flat=True)
     if sack and os.path.exists(f'{A}/sf/sack/scene.gltf'):
         src = bpy.data.objects.get('SACKSRC')
         if src is None:
@@ -2289,7 +2299,7 @@ def worker(name, loc, face=0.0, pose='carry', sack=True, cloth=((0.86, 0.83, 0.7
         sk = link(bpy.data.objects.new(name + '_sack', None))
         for m in kids(src):
             o = m.copy(); o.parent = sk; o.matrix_parent_inverse.identity(); o.matrix_basis = src.matrix_world.inverted() @ m.matrix_world; o.hide_render = False; link(o)
-        sk.parent = root; sk.location = (0.0, 0.0, 3.38); sk.rotation_euler = (math.radians(90), 0, 0); sk.scale = (1.3, 1.3, 1.0)
+        sk.parent = root; sk.location = (0.0, 0.0, 3.52); sk.rotation_euler = (math.radians(90), 0, 0); sk.scale = (2.3, 2.3, 1.9)
         root['sack'] = sk.name
     return root
 
