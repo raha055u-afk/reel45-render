@@ -2986,6 +2986,12 @@ def sh_s17():
     sc_ = prop('scale', 'scale', (0.35, 0.10, 0.76), (0, 0, -20), 0.30)
     co = prop('coins', 'coins', (-0.25, -0.18, 0.76), (0, 0, 15), 0.0008)
     co2 = inst(co, 'coins2', (-0.62, 0.08, 0.0), -40, 0.8)
+    sm, snt = mat_new('silver_rupee')
+    sp_ = snt.new('ShaderNodeBsdfPrincipled', i_Metallic=1.0, i_Roughness=0.28); sp_.inputs['Base Color'].default_value = (0.86, 0.80, 0.66, 1)
+    snt.ln(sp_, snt.new('ShaderNodeOutputMaterial')); sm['smart_done'] = 1
+    for o in kids(co):
+        if o.type == 'MESH':
+            for ms in o.material_slots: ms.material = sm
     gm = grain_mat()
     gh1 = grain_heap('theap', 0.16, 0.08, (0.05, 0.25, 0.76), mat=gm)
     sk1 = prop('sacks', 'sacks', (1.5, 1.2, 0.0), (0, 0, -15), 1.4)
@@ -2993,8 +2999,8 @@ def sh_s17():
     sk3 = prop('sack2', 'sack', (-1.0, 1.5, 0.0), (0, 0, 75), 1.6)
     cd = prop('candle', 'candle', (-0.75, 0.32, 0.76), (0, 0, 0), 0.0058)
     candle_flames(cd, 0.8)
-    m1 = servitor('mer1', (-0.35, 1.05, 0), 180, 'stand', 1.0, (0.45, 0.22, 0.10), (0.82, 0.78, 0.68), wet=False)
-    m2 = servitor('mer2', (0.75, 1.30, 0), 200, 'stand', 1.0, (0.20, 0.25, 0.35), (0.82, 0.78, 0.68), wet=False)
+    m1 = servitor('mer1', (-0.35, 1.05, 0), 180, 'stand', 1.0, (0.36, 0.07, 0.05), (0.84, 0.80, 0.70), wet=False, flat=True)   # maroon angarkha, cotton dhoti
+    m2 = servitor('mer2', (0.75, 1.30, 0), 200, 'stand', 1.0, (0.62, 0.36, 0.10), (0.84, 0.80, 0.70), wet=False, flat=True)   # saffron angarkha
     c = camera(45, (0.01, 300))
     def upd(f):
         u = eio(f / NF)
