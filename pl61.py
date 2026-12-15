@@ -2013,7 +2013,7 @@ def build_golghar(tint=(0.80, 0.62, 0.45), age=1.0, cut=None, doors=(0, 180), se
                   door_open=0.0, fresh=False, door_out=False, brick=False):
     """returns dict of parts. cut: None | ('x', x0) -> remove x > x0 (section cut for x-ray / interior)"""
     pm = gh_plaster_mat('gh_plaster', tint, age)
-    if brick: pm = tex_mat('gh_brick', 'brick_wall_006', 0.45, tint=(0.64, 0.50, 0.44), sat=0.5); pm['smart_done'] = 1
+    if brick: pm = brick_course_mat()
     capm = principled_mat('gh_cap', (0.80, 0.78, 0.72), 0.75)
     secm = gh_plaster_mat('gh_section', (0.55, 0.32, 0.22), 0.4, 0.3, tex='clay_plaster')   # brick-red core on section faces
     prof = gh_profile()
@@ -2360,6 +2360,28 @@ def hedge_mat(name='hedge'):
     m['smart_done'] = 1
     return m
 
+
+def brick_course_mat(name='gh_brick'):
+    """unplastered surkhi brickwork under construction: photoscan bricks + visible horizontal courses + fresh mortar smears"""
+    m = tex_mat(name, 'brick_wall_006', 0.9, tint=(0.62, 0.40, 0.31), sat=0.75)
+    nt = m.node_tree; N = nt.nodes.new; L = nt.links
+    p = [n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'][0]
+    src = p.inputs['Base Color'].links[0].from_socket
+    tc = N('ShaderNodeTexCoord')
+    wv = N('ShaderNodeTexWave'); wv.wave_type = 'BANDS'; wv.bands_direction = 'Z'; wv.inputs['Scale'].default_value = 0.9
+    wv.inputs['Distortion'].default_value = 0.6; wv.inputs['Detail'].default_value = 1.0
+    L.new(tc.outputs['Object'], wv.inputs['Vector'])
+    mr = N('ShaderNodeMapRange'); mr.inputs[1].default_value = 0.0; mr.inputs[2].default_value = 0.05; mr.inputs[3].default_value = 0.55; mr.inputs[4].default_value = 1.0
+    L.new(wv.outputs['Fac'], mr.inputs[0])
+    mix = N('ShaderNodeMix'); mix.data_type = 'RGBA'; L.new(mr.outputs[0], mix.inputs[0])
+    mix.inputs[6].default_value = (0.52, 0.42, 0.34, 1); L.new(src, mix.inputs[7])        # mortar bed joints (lime) every course
+    no = N('ShaderNodeTexNoise'); no.inputs['Scale'].default_value = 0.4; L.new(tc.outputs['Object'], no.inputs['Vector'])
+    mx2 = N('ShaderNodeMix'); mx2.data_type = 'RGBA'; mx2.blend_type = 'MULTIPLY'; L.new(no.outputs['Fac'], mx2.inputs[0])
+    L.new(mix.outputs[2], mx2.inputs[6]); mx2.inputs[7].default_value = (0.80, 0.72, 0.66, 1)
+    L.new(mx2.outputs[2], p.inputs['Base Color'])
+    m['smart_done'] = 1
+    return m
+
 # ======================================================================= reel61 production shots A (S01-S09)
 SERIF = f'{A}/fonts/serif.ttf'
 SERIF_I = f'{A}/fonts/hand.ttf'
@@ -2695,17 +2717,14 @@ def sh_s08():
     stairs = G.get('stairs', [])
     for o in G.get('top', []): o.hide_render = True
     bamboo = principled_mat('bamboo', (0.42, 0.33, 0.18), 0.6)
-    bmn = bm.node_tree.nodes
-    for n in bmn:
-        if n.type == 'MAPPING' and abs(n.inputs['Scale'].default_value[0] - 0.55) < 1e-4: n.inputs['Scale'].default_value = (0.32, 0.32, 0.32)
     poles = []
-    for i in range(40):
-        a = math.tau * i / 40
+    for i in range(90):
+        a = math.tau * i / 90
         rr = GH['R0'] + 1.0
-        p = cyl(f'pole{i}', 0.13, 1.0, (rr * math.cos(a), rr * math.sin(a), 0.5), bamboo, 8)
+        p = cyl(f'pole{i}', 0.09, 1.0, (rr * math.cos(a), rr * math.sin(a), 0.5), bamboo, 8)
         p.data.transform(Matrix.Translation((0, 0, 0.5))); p.location.z = 0
         poles.append((p, a))
-    rings = [lathe(f'sring{k}', [(1.0, 0.0), (1.012, 0.0), (1.012, 0.14), (1.0, 0.14), (1.0, 0.0)], 96, bamboo, cap_bot=False) for k in range(5)]
+    rings = [lathe(f'sring{k}', [(1.0, 0.0), (1.006, 0.0), (1.006, 0.10), (1.0, 0.10), (1.0, 0.0)], 128, bamboo, cap_bot=False) for k in range(12)]
     men = [worker(f'wk{i}', (GH['R0'] + 3 + 2 * (i % 2), -10 + 5 * i, 0), 90 + 20 * i, 'carry') for i in range(int(os.environ.get('NWK', 4)))]
     heapb = [box(f'brk{i}', (1.2, 0.8, 0.5), (GH['R0'] + 5 + (i % 3) * 1.6, -14 + (i // 3) * 1.4, 0.25), bm) for i in range(6)]
     clear_trees([lv((44, -46, 0), (0, 0, 0), k / 10.0) for k in range(11)], 10.0)
@@ -2727,10 +2746,11 @@ def sh_s08():
             rr = gh_r(max(zc - GH['PL'] - 1.0, 0)) + 1.2
             p.location = (rr * math.cos(a), rr * math.sin(a), 0); p.scale.z = zc + 1.4; p.hide_render = done
         for k, rg in enumerate(rings):
-            zr = max(0.3, zc - 1.8 * k); rr = gh_r(max(zr - GH['PL'], 0)) + 1.2
+            zr = max(0.3, zc - 1.7 * k); rr = gh_r(max(zr - GH['PL'], 0)) + 1.2
+            rr = gh_r(max(zc - GH['PL'] - 1.0, 0)) + 1.2 if zr > zc - 3.5 else gh_r(max(zr - GH['PL'], 0)) + 1.2
             rg.scale = (rr, rr, 1); rg.location.z = zr; rg.hide_render = done
         for m in men + heapb: m.hide_render = done
-        look(c, lv((44, -46, 20), (36, -46, 12), u), lv((0, 0, 9), (0, 0, 13), u)); c.data.lens = lerp(22, 24, u)
+        look(c, lv((36, -36, 14), (30, -38, 9), u), lv((0, 0, 9), (0, 0, 13), u)); c.data.lens = lerp(20, 22, u)
         trk('top', f, (0, 0, GH['HT'] + GH['PL']))
     UPD = upd
 
