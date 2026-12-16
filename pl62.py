@@ -507,6 +507,11 @@ def india_mat():
     tr = nt.new('ShaderNodeBsdfTransparent')
     iav = nt.new('ShaderNodeValue', name='indA'); iav.outputs[0].default_value = 1.0
     iam = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.l.new(it.outputs['Alpha'], iam.inputs[0]); nt.ln(iav, iam, 0, 1)
+    # key out the patch's own ocean so the globe ocean (spec/fresnel) shows through: blue-dominant pixels -> transparent
+    sepo = nt.new('ShaderNodeSeparateColor'); nt.l.new(it.outputs[0], sepo.inputs[0])
+    bmr = nt.new('ShaderNodeMath', operation='SUBTRACT'); nt.l.new(sepo.outputs[2], bmr.inputs[0]); nt.l.new(sepo.outputs[0], bmr.inputs[1])
+    okey = nt.new('ShaderNodeMapRange', interpolation_type='SMOOTHSTEP', i_1=0.0, i_2=0.04, i_3=1.0, i_4=0.0); nt.ln(bmr, okey)
+    iam2 = nt.new('ShaderNodeMath', operation='MULTIPLY'); nt.ln(iam, iam2, 0, 0); nt.ln(okey, iam2, 0, 1); iam = iam2
     mx = nt.new('ShaderNodeMixShader'); nt.ln(iam, mx, 0, 0); nt.ln(tr, mx, 0, 1); nt.ln(p, mx, 0, 2)
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(mx, o)
     m.blend_method = 'HASHED'
@@ -2899,7 +2904,7 @@ def crowd(n, x0, x1, y0, y1, z, seed=3, face=None, sack_p=0.35, avoid=None):
         pts.append((x, y))
         fd = face if face is not None else rnd.uniform(0, 360)
         fd += rnd.uniform(-35, 35)
-        pose = rnd.choice(['stand', 'stand', 'hold_lamp', 'carry'])
+        pose = rnd.choice(['stand', 'stand', 'stand', 'carry', 'carry'])
         sack = pose == 'carry' and rnd.random() < 0.85
         out.append(person((x, y, z), fd, pose, sack, rnd.uniform(0.92, 1.05), name=f'cr{len(out)}'))
     return out
@@ -2956,7 +2961,7 @@ def station(night=True):
     c0 = prop('coach0', 'coach', (0, 150, rt), (0, 0, 0), 1.65)
     coaches = [c0]
     for k in range(1, 9): coaches.append(inst(c0, f'coach{k}', (0, 0, 0)))
-    for k, cc in enumerate(coaches[1:], 1): cc.location = c0.location + Vector((0, -21.7 * k, 0))
+    for k, cc in enumerate(coaches[1:], 1): cc.location = Vector((0, -21.7 * k, 0))   # inst() bakes c0's transform into the kids
     # people crammed at coach doors (both ends of each coach, platform side)
     rnd = random.Random(5); doors = []
     for k in range(9):
@@ -2991,7 +2996,7 @@ def sh_s03():
     global UPD
     ST = station()
     pz = ST['pz']
-    crowd(int(os.environ.get('NCROWD', '110')), 3.0, 11.4, 20, 95, pz, seed=8, face=190)
+    crowd(int(os.environ.get('NCROWD', '110')), 3.0, 11.4, 20, 95, pz, seed=8, face=190, avoid=lambda x, y: abs(x - 3.3) < 1.3 and 28 < y < 60)
     golden_haze((0.035, 0.04, 0.06), 1 / 140.0, exclude=('NOEM', 'train_', 'TREESRC'))
     c = camera(30, (0.05, 2000))
     dof(c, 4.0, 2.4)
@@ -3004,7 +3009,7 @@ def sh_s03():
         tgt = t1.lerp(t2, k)
         look(c, cam + shake(f, 0.015, 4), tgt)
         c.data.dof.focus_distance = lerp(2.6, (t2 - cam).length, k)
-        c.data.lens = lerp(28, 34, k)
+        c.data.lens = lerp(28, 52, k)
         trk('board', f, (6.85, 66.0, pz + 5.0))
     UPD = upd
 
@@ -3066,6 +3071,7 @@ GOLDC = (1.0, 0.72, 0.30)
 def map_scene():
     G = build_globe(sun_ll=(22, 80), cloudk=0.0, india=True)
     G['clouds'].hide_render = True
+    if os.environ.get('NOPATCH'): G['india'].hide_render = True
     soft_world((0.02, 0.03, 0.05), 1.0)
     india_outline(bev=0.0009, col=(1.0, 0.78, 0.5), st=1.6, alpha='indoutA')
     setv('indoutA', 0.7)
