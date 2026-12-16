@@ -3159,8 +3159,8 @@ def sh_s06():
     def upd(f):
         fy = -1650.0 + VTR * f; train_at(T, fy)
         u = eio(f / NF)
-        cam = Vector((TCX[1] + 9.0 - 1.5 * u, fy - 62.0 + 66.0 * u, RAIL + 3.4 - 1.0 * u))
-        tgt = Vector((TCX[1], fy - 34.0 + 40.0 * u, RAIL + 1.6))
+        cam = Vector((TCX[1] + 9.0 - 1.5 * u, fy - 62.0 + 46.0 * u, RAIL + 3.4 - 1.0 * u))
+        tgt = Vector((TCX[1], fy - 34.0 + 30.0 * u, RAIL + 1.6))
         look(c, cam + shake(f, 0.06, 5, 2.2), tgt)
         c.data.lens = lerp(28, 32, u)
     UPD = upd
