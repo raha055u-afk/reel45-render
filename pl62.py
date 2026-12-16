@@ -3176,12 +3176,12 @@ def sh_s07():
     grass(-24.0, -512.0, 30.0, 2600, seed=3, sc=(2.6, 4.2))
     for k, (x, y, r) in enumerate(((-21.0, -508.0, 30), (-13.0, -497.0, 200), (-25.5, -494.0, 110), (-8.0, -485.0, -60))):
         prop(f'cow{k}', 'cow', (x, y, 0), (0, 0, r), 0.095, col=None)
-    person((-17.0, -503.0, 0.0), 40, 'hold_lamp', False, 1.0, name='farmer')
+    person((-17.0, -503.0, 0.0), 40, 'stand', False, 1.0, name='farmer')
     c = camera(24, (0.1, 9000))
     def upd(f):
-        fy = -760.0 + VTR * 1.0 * f; train_at(T, fy)
+        fy = -585.0 + VTR * 1.0 * f; train_at(T, fy)
         u = eio(f / NF)
-        cam = lv((-30.0, -530.0, 1.5), (-26.0, -518.0, 2.2), u)
+        cam = lv((-42.0, -536.0, 1.6), (-37.0, -523.0, 2.4), u)
         tgt = lv((-2.0, -455.0, 7.0), (0.0, -455.0, 11.0), u)
         look(c, cam + shake(f, 0.02, 6), tgt)
     UPD = upd
