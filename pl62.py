@@ -3267,9 +3267,9 @@ def sh_s07():
     def upd(f):
         fy = -505.0 + VTR * 1.0 * f; train_at(T, fy)
         u = eio(f / NF)
-        cam = lv((-36.0, -540.0, 1.3), (-32.0, -528.0, 2.0), u)
-        tgt = lv((-2.0, -476.0, 19.0), (-1.0, -466.0, 20.0), u)
-        c.data.lens = 26.0
+        cam = lv((-32.0, -548.0, 13.0), (-29.0, -538.0, 15.5), u)          # crane at deck height: train on the viaduct + cattle below
+        tgt = lv((-2.0, -498.0, 11.0), (-1.0, -488.0, 12.0), u)
+        c.data.lens = 28.0
         look(c, cam, tgt)
     UPD = upd
 
