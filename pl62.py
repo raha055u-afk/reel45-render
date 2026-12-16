@@ -2874,12 +2874,15 @@ def grass(cx, cy, R, n, seed=2, sc=(2.0, 3.6), key='grass_medium_01', zf=None, a
 
 
 def hook_front(fv):
-    """train front y for virtual hook frame fv (S13 uses fv<=0 for the seamless loop) — constant 'slow-motion' pace"""
-    return -95.0 + 0.42 * VTR * (fv - 1)
+    """train front y for virtual hook frame fv (S13 uses fv<=0 for the seamless loop) — full 320 km/h"""
+    return -1500.0 + VTR * fv
 
 
 def hook_cam(fv):
-    return Vector((9.2, 0.12 * (fv - 1), RAIL + 1.7))
+    """camera-car racing just ahead of the nose, outside the viaduct; the nose slowly gains on it (no shake)"""
+    D = 40.0 - 0.23 * (fv + 49.0)
+    return Vector((TCX[1] + 10.5, hook_front(fv) + D, RAIL + 1.2))
+
 
 def golden_corridor(sun_az=-62.0, cy=-300.0, R=800.0, ntree=260, hk=1 / 1700.0, hcol=(0.95, 0.64, 0.42), y0=-2400, y1=1600, vill=None, groves=24):
     sky('qwantani_sunset_puresky', sun_az, 1.0, tint=(1.0, 0.93, 0.85))
@@ -2899,16 +2902,12 @@ def sh_s01(off=0):
     golden_corridor()
     T = bullet_train('bt', TCX[1], 0.0)
     S.view_settings.exposure = float(os.environ.get('EXPO', '-0.45'))
-    c = camera(float(os.environ.get('HLENS', '55')), (0.1, 9000))
+    c = camera(float(os.environ.get('HLENS', '30')), (0.1, 9000))
     def upd(f):
         fv = f + off
         fy = hook_front(fv); train_at(T, fy)
         cam = hook_cam(fv)
-        # locked-off framing down the track; eases a few degrees toward the train as the nose sweeps past
-        # pass-by: frame the oncoming nose 3/4, then pan smoothly to follow it as it sweeps past (rate-limited, no whip)
-        a_, b_, k_ = fy - 6.0, cam.y - 5.0 + 60.0 * eio((fy - cam.y) / 80.0), 5.0
-        m_ = min(a_, b_); ty = m_ - k_ * math.log(math.exp(-(a_ - m_) / k_) + math.exp(-(b_ - m_) / k_))
-        tgt = Vector((TCX[1], ty, RAIL + 1.6))
+        tgt = Vector((TCX[1], fy - 5.0, RAIL + 1.5))
         look(c, cam, tgt)
         trk('nose', f, (TCX[1], fy, RAIL + 2.0))
     UPD = upd
@@ -3233,10 +3232,10 @@ def sh_s06():
     def upd(f):
         fy = -1650.0 + VTR * f; train_at(T, fy)
         u = eio(f / NF)
-        cam = Vector((TCX[1] + lerp(9.5, 13.0, u), fy + lerp(9.0, -34.0, u), RAIL + lerp(3.6, 2.4, u)))
-        tgt = Vector((TCX[1], fy - lerp(7.0, 46.0, u), RAIL + 1.5))
+        cam = Vector((TCX[1] + lerp(30.0, 24.0, u), fy + lerp(25.0, -40.0, u), RAIL + lerp(24.0, 15.0, u)))
+        tgt = Vector((TCX[1], fy - lerp(22.0, 70.0, u), RAIL))
         look(c, cam, tgt)
-        c.data.lens = 45
+        c.data.lens = 32
     UPD = upd
 
 
