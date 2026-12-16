@@ -28,6 +28,7 @@ jobs:
         run: |
           mkdir -p assets && curl -sL -o /tmp/a.tar https://github.com/${{ github.repository }}/releases/download/assets62/assets62.tar
           tar xf /tmp/a.tar -C assets && rm /tmp/a.tar && ls assets
+          curl -sL -o /tmp/b.tar https://github.com/${{ github.repository }}/releases/download/assets62b/assets62b.tar && tar xf /tmp/b.tar -C assets && rm /tmp/b.tar; ls assets/sf
       - name: cache blender
         id: cb
         uses: actions/cache@v4
