@@ -3438,7 +3438,7 @@ def sh_s12():
     S.view_settings.exposure = float(os.environ.get('EXPO', '-0.25'))
     c = camera(30, (0.1, 9000))
     def upd(f):
-        fy = -380.0 + VTR * 0.75 * f; train_at(T, fy)
+        fy = -170.0 + VTR * 0.75 * f; train_at(T, fy)
         u = eio(f / NF)
         cam = lv((-95.0, -36.0, 5.0), (-82.0, -24.0, 20.0), u)
         tgt = lv((0.0, 0.0, 15.0), (60.0, 4.0, 14.0), u)
