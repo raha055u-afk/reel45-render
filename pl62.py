@@ -2895,9 +2895,20 @@ def golden_corridor(sun_az=-62.0, cy=-300.0, R=800.0, ntree=260, hk=1 / 1700.0, 
 
 
 # ---------------------------------------------------------------- S01 hook / S13 loop: bullet train charging at camera at sunset
+def mast_gap(y0, y1, side=1):
+    """remove the OHE mast copies on one side between y0..y1 (keeps the camera path clear of foreground poles)"""
+    for o in list(bpy.data.objects):
+        if o.type != 'MESH' or not any(k in o.name for k in (f'_mast{side}', f'_marm{side}', f'_marm2{side}', f'_mbr{side}')): continue
+        dg = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
+        o.modifiers.clear(); o.data = me
+        bm = bmesh.new(); bm.from_mesh(me); mw = o.matrix_world
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if y0 < (mw @ v.co).y < y1], context='VERTS'); bm.to_mesh(me); bm.free()
+
+
 def sh_s01(off=0):
     global UPD
     golden_corridor()
+    mast_gap(-30.0, 45.0, 1)
     T = bullet_train('bt', TCX[1], 0.0)
     S.view_settings.exposure = float(os.environ.get('EXPO', '-0.45'))
     c = camera(30, (0.1, 9000))
