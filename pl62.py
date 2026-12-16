@@ -10,7 +10,7 @@ OUT = os.environ.get('OUT', f'/home/user/reel62/build/st')
 LOW = bool(os.environ.get('LOWMEM'))
 SHOTS = {'S01': (0, 106), 'S02': (106, 210), 'S03': (210, 310), 'S04': (310, 535), 'S05': (535, 675), 'S06': (675, 802),
          'S07': (802, 860), 'S08': (860, 890), 'S09': (890, 935), 'S10': (935, 978), 'S11': (978, 1178), 'S12': (1178, 1300),
-         'S13': (1300, 1350), 'T0': (0, 10), 'T1': (0, 10), 'T2': (0, 10)}
+         'S13': (1300, 1350), 'S14': (0, 90), 'T0': (0, 10), 'T1': (0, 10), 'T2': (0, 10)}
 G0, G1 = SHOTS[SID]
 NF = G1 - G0
 os.makedirs(OUT, exist_ok=True)
@@ -2732,17 +2732,91 @@ def paint_train(root):
             nm['smart_done'] = 1
 
 
-def bullet_train(name='bt', x=TCX[1], y=0.0, z=RAIL, lights=True, rev=False):
-    """N700-type 16-car trainset; nose points +Y (or -Y if rev). returns root; root['front'] offset = 25 m"""
-    root = import_gltf(f'{A}/sf/n700/scene.gltf', loc=(x, y, z + 1.53), rot=(0, 0, 90 if rev else -90), scale=3.0, name=name)
-    paint_train(root)
+HSR_SRC = {}
+HSR_DROP = ('Concrete_blinn', 'Gary_blinn', 'Rough_blinn', 'Rusted_blinn')
+
+
+def _hsr_paint(m):
+    """THSR-700T materials -> clear-coated pearl body, saffron livery, gloss black, deep tinted glass (Indian HSR concept: pearl + orange/gold)"""
+    if m.name.startswith('train_'): return m
+    nm = m.copy(); nm.name = 'train_' + m.name; SMART_CLEANSET.add(nm.name)
+    nt = NT(nm); ps = [n for n in nt.n if n.type == 'BSDF_PRINCIPLED']
+    if not ps: return nm
+    p = ps[0]; k = m.name.split('.')[0]
+    def coat(r=0.03, w=1.0):
+        p.inputs['Coat Weight'].default_value = w; p.inputs['Coat Roughness'].default_value = r
+    if k == 'Color_WH_blinn':
+        p.inputs['Base Color'].default_value = (0.80, 0.81, 0.83, 1); p.inputs['Roughness'].default_value = 0.28; p.inputs['Metallic'].default_value = 0.15; coat()
+    elif k == 'THSR_Color_blinn':
+        p.inputs['Roughness'].default_value = 0.28; p.inputs['Metallic'].default_value = 0.1; coat()
+    elif k in ('Color_RG_blinn',):
+        p.inputs['Base Color'].default_value = (0.87, 0.21, 0.07, 1); p.inputs['Roughness'].default_value = 0.3; coat()
+    elif k in ('Color_BK_blinn', 'Color_Gray_blinn', 'Color_SV_blinn', 'Mirror_blinn'):
+        p.inputs['Base Color'].default_value = (0.012, 0.013, 0.016, 1); p.inputs['Roughness'].default_value = 0.12; coat(0.02)
+    elif k in ('Glass_blinn32', 'blinn34'):
+        p.inputs['Base Color'].default_value = (0.01, 0.015, 0.02, 1); p.inputs['Roughness'].default_value = 0.02; p.inputs['Metallic'].default_value = 0.0
+        p.inputs['Specular IOR Level'].default_value = 0.8; coat(0.0)
+        for inp in ('Alpha', 'Transmission Weight'):
+            for l_ in list(p.inputs[inp].links): nt.t.links.remove(l_)
+        p.inputs['Alpha'].default_value = 1.0; p.inputs['Transmission Weight'].default_value = 0.0
+        nm.blend_method = 'OPAQUE'
+    elif k in ('blinn30', 'blinn31', 'Wheel_blinn31'):
+        p.inputs['Base Color'].default_value = (0.05, 0.05, 0.055, 1); p.inputs['Roughness'].default_value = 0.55; p.inputs['Metallic'].default_value = 0.6
+    return nm
+
+
+def _hsr_car(key, sc, rot_z):
+    """import one THSR car, drop the display track, join into a single mesh with model-space verts (scaled/rotated); cached"""
+    ck = (key, sc, rot_z)
+    if ck in HSR_SRC: return HSR_SRC[ck]
+    r = import_gltf(f'{A}/sf/{key}/scene.gltf', name='HSRSRC_' + key)
+    bpy.context.view_layer.update()
+    ms = kids(r); keep = []
+    for o in ms:
+        if any(sl.material and sl.material.name.split('.')[0] in HSR_DROP for sl in o.material_slots):
+            bpy.data.objects.remove(o, do_unlink=True); continue
+        keep.append(o)
+    for o in keep:
+        mw = o.matrix_world.copy(); o.parent = None; o.matrix_world = mw
+    act = keep[0]
+    with bpy.context.temp_override(active_object=act, object=act, selected_objects=keep, selected_editable_objects=keep):
+        bpy.ops.object.join()
+    car = act; car.name = 'HSRCAR_' + key
+    M = Matrix.Rotation(math.radians(rot_z), 4, 'Z') @ Matrix.Scale(sc, 4)
+    car.data.transform(M @ car.matrix_world); car.matrix_world = Matrix()
+    for i, sl in enumerate(car.material_slots):
+        if sl.material: car.material_slots[i].material = _hsr_paint(sl.material)
+    for p_ in car.data.polygons: pass
+    car.hide_render = True; car.hide_viewport = True
+    for o in list(bpy.data.objects):
+        if o.name.startswith('HSRSRC_' + key) and o.type == 'EMPTY': bpy.data.objects.remove(o, do_unlink=True)
+    HSR_SRC[ck] = car
+    return car
+
+
+def bullet_train(name='bt', x=TCX[1], y=0.0, z=RAIL, lights=True, rev=False, ncar=None):
+    """Shinkansen-type (700T family, Indian HSR pearl + saffron) trainset built from the THSR lead + middle car models.
+    local +Y = direction of travel, nose tip at local y = +25 (train_at convention). rev=True -> nose points -Y."""
+    ncar = ncar if ncar is not None else int(os.environ.get('NCAR', '6'))
+    lead = _hsr_car('thsr', 1.5, 180.0)     # model nose was at -Y -> after 180deg it points +Y; nose tip y = +11.715
+    mid = _hsr_car('thsrc', 0.845, 0.0)      # body -9.33 .. +14.52
+    root = link(bpy.data.objects.new(name, None)); root.location = (x, y, z)
+    if rev: root.rotation_euler = (0, 0, math.pi)
+    GAP = 0.55; RL = 0.51                     # body gap, model rail-top height after scaling
+    def put(src, ly, rz=0.0, nm='c'):
+        o = src.copy(); o.data = src.data; link(o); o.parent = root; o.hide_render = False; o.hide_viewport = False
+        o.location = (0, ly, -RL); o.rotation_euler = (0, 0, rz); o.name = f'{name}_{nm}'; return o
+    put(lead, 25.0 - 11.715, nm='lead')
+    rear = 25.0 - 11.715 - 14.415
+    for k in range(ncar):
+        front = rear - GAP; put(mid, front - 14.52, nm=f'm{k}'); rear = front - 14.52 - 9.33
+    put(lead, rear - GAP - 14.415, math.pi, nm='tail')    # tail: second lead car facing backwards (rotate the +Y nose copy 180 -> -Y)
+    root['length'] = 25.0 - (rear - GAP - 14.415 - 11.715)
     if lights:
-        hl = glow_mat('NOEM_headl', (1.0, 0.95, 0.85), 60.0)
-        for sx in (-0.95, 0.95):
-            l = sph(name + f'_hl{sx}', 0.16, (0, 0, 0), hl, 2); l.parent = root
-            l.location = (-6.9 / 3.0, sx / 3.0, -0.05)   # model-space (scaled by root): near nose, low
-            l.scale = (1 / 3.0, 1 / 3.0, 1 / 3.0)
-            l.visible_shadow = False
+        hl = glow_mat('NOEM_headl', (1.0, 0.96, 0.88), 40.0)
+        for sx in (-0.62, 0.62):
+            l = sph(name + f'_hl{sx}', 0.11, (0, 0, 0), hl, 2); l.parent = root
+            l.location = (sx, 25.0 - 2.2, -RL + 1.62); l.scale = (1.6, 0.6, 0.7); l.visible_shadow = False
     return root
 
 
@@ -2800,13 +2874,12 @@ def grass(cx, cy, R, n, seed=2, sc=(2.0, 3.6), key='grass_medium_01', zf=None, a
 
 
 def hook_front(fv):
-    """train front y for virtual hook frame fv (S13 uses fv<=0 for the seamless loop)"""
-    y = -40.0; slow = 0.20 * VTR
-    if fv <= 1: return y + (fv - 1) * slow
-    for k in range(1, int(fv)):
-        y += VTR * (0.20 + 0.80 * ease((k - 34) / 24.0))
-    return y
+    """train front y for virtual hook frame fv (S13 uses fv<=0 for the seamless loop) — constant 'slow-motion' pace"""
+    return -95.0 + 0.42 * VTR * (fv - 1)
 
+
+def hook_cam(fv):
+    return Vector((9.2, 0.12 * (fv - 1), RAIL + 1.7))
 
 def golden_corridor(sun_az=-62.0, cy=-300.0, R=800.0, ntree=260, hk=1 / 1700.0, hcol=(0.95, 0.64, 0.42), y0=-2400, y1=1600, vill=None, groves=24):
     sky('qwantani_sunset_puresky', sun_az, 1.0, tint=(1.0, 0.93, 0.85))
@@ -2820,22 +2893,23 @@ def golden_corridor(sun_az=-62.0, cy=-300.0, R=800.0, ntree=260, hk=1 / 1700.0, 
     golden_haze(hcol, hk)
 
 
-# ---------------------------------------------------------------- S01 hook / S13 loop: bullet train charging at camera at sunset
+# ---------------------------------------------------------------- S01 hook / S13 loop: low-angle head-on, telephoto, train glides past (no shake)
 def sh_s01(off=0):
     global UPD
     golden_corridor()
     T = bullet_train('bt', TCX[1], 0.0)
     S.view_settings.exposure = float(os.environ.get('EXPO', '-0.45'))
-    c = camera(30, (0.1, 9000))
+    c = camera(float(os.environ.get('HLENS', '55')), (0.1, 9000))
     def upd(f):
         fv = f + off
         fy = hook_front(fv); train_at(T, fy)
-        u = ease((fv - 1) / 105.0)
-        cam = Vector((7.4 - 0.6 * u, 4.0 + 8.0 * u, RAIL + 2.0 - 0.3 * u))
-        nose = Vector((TCX[1] + 0.2, fy - 6.0, RAIL + 1.7))
-        if fy > cam.y + 12.0: nose = Vector((TCX[1], cam.y + 12.0, RAIL + 1.7))
-        look(c, cam + shake(fv, 0.02 + 0.10 * ease((fv - 66) / 14.0) * (1 - ease((fv - 100) / 6.0)), 3, 1.7), nose)
-        c.data.lens = lerp(40, 24, ease((fv - 30) / 40.0))
+        cam = hook_cam(fv)
+        # locked-off framing down the track; eases a few degrees toward the train as the nose sweeps past
+        # pass-by: frame the oncoming nose 3/4, then pan smoothly to follow it as it sweeps past (rate-limited, no whip)
+        a_, b_, k_ = fy - 6.0, cam.y - 5.0 + 60.0 * eio((fy - cam.y) / 80.0), 5.0
+        m_ = min(a_, b_); ty = m_ - k_ * math.log(math.exp(-(a_ - m_) / k_) + math.exp(-(b_ - m_) / k_))
+        tgt = Vector((TCX[1], ty, RAIL + 1.6))
+        look(c, cam, tgt)
         trk('nose', f, (TCX[1], fy, RAIL + 2.0))
     UPD = upd
 
@@ -2987,7 +3061,7 @@ def sh_s02():
         u = eio(f / NF)
         cam = lv((10.2, -30.0, pz + 5.4), (8.8, -16.0, pz + 2.5), u)
         tgt = lv((5.0, 25.0, pz - 0.5), (4.0, 30.0, pz + 1.5), u)
-        look(c, cam + shake(f, 0.03, 2), tgt)
+        look(c, cam, tgt)
         c.data.lens = lerp(22, 26, u)
     UPD = upd
 
@@ -3007,7 +3081,7 @@ def sh_s03():
         t1 = cam + Vector((-1.0, 4.0, -0.05))
         t2 = Vector((6.85, 66.0, pz + 5.0))
         tgt = t1.lerp(t2, k)
-        look(c, cam + shake(f, 0.015, 4), tgt)
+        look(c, cam, tgt)
         c.data.dof.focus_distance = lerp(2.6, (t2 - cam).length, k)
         c.data.lens = lerp(28, 52, k)
         trk('board', f, (6.85, 66.0, pz + 5.0))
@@ -3148,59 +3222,64 @@ def sh_s05():
     UPD = upd
 
 
-# ---------------------------------------------------------------- S06 speed: tracking alongside at 320 km/h
+# ---------------------------------------------------------------- S06 speed: camera-car tracking at exactly train speed, orbit front-3/4 -> profile
 def sh_s06():
     FIELD_GREEN[0] = True
     global UPD
     golden_corridor(sun_az=-150.0, cy=-1200.0, R=1000.0, ntree=320, y0=-2400, y1=800, groves=30)
     T = bullet_train('bt', TCX[1], 0.0)
     S.view_settings.exposure = float(os.environ.get('EXPO', '-0.35'))
-    c = camera(30, (0.1, 9000))
+    c = camera(45, (0.1, 9000))
     def upd(f):
         fy = -1650.0 + VTR * f; train_at(T, fy)
         u = eio(f / NF)
-        cam = Vector((TCX[1] + 9.0 - 1.5 * u, fy - 62.0 + 46.0 * u, RAIL + 3.4 - 1.0 * u))
-        tgt = Vector((TCX[1], fy - 34.0 + 30.0 * u, RAIL + 1.6))
-        look(c, cam + shake(f, 0.06, 5, 2.2), tgt)
-        c.data.lens = lerp(28, 32, u)
+        cam = Vector((TCX[1] + lerp(9.5, 13.0, u), fy + lerp(9.0, -34.0, u), RAIL + lerp(3.6, 2.4, u)))
+        tgt = Vector((TCX[1], fy - lerp(7.0, 46.0, u), RAIL + 1.5))
+        look(c, cam, tgt)
+        c.data.lens = 45
     UPD = upd
 
 
-# ---------------------------------------------------------------- S07 pillars above the fields, cattle grazing below
+# ---------------------------------------------------------------- S07 drone: long line of piers over green fields, cattle below, train crossing
 def sh_s07():
     FIELD_GREEN[0] = True
     global UPD
     golden_corridor(sun_az=-40.0, cy=-500.0, R=600.0, ntree=200)
     T = bullet_train('bt', TCX[0], 0.0)
     S.view_settings.exposure = float(os.environ.get('EXPO', '-0.3'))
-    grass(-24.0, -512.0, 30.0, 2600, seed=3, sc=(2.6, 4.2))
-    for k, (x, y, r) in enumerate(((-21.0, -508.0, 30), (-13.0, -497.0, 200), (-25.5, -494.0, 110), (-8.0, -485.0, -60))):
-        prop(f'cow{k}', 'cow', (x, y, 0), (0, 0, r), 0.095, col=None)
-    person((-17.0, -503.0, 0.0), 40, 'stand', False, 1.0, name='farmer')
-    c = camera(24, (0.1, 9000))
+    rnd = random.Random(4); k = 0
+    for gy in (-640.0, -585.0, -530.0, -480.0, -430.0):
+        for j in range(3):
+            prop(f'cow{k}', 'cow', (-22.0 + rnd.uniform(-9, 9), gy + rnd.uniform(-8, 8), 0), (0, 0, rnd.uniform(0, 360)), 0.095, col=None); k += 1
+        person((-22.0 + rnd.uniform(-6, 6), gy + rnd.uniform(-6, 6), 0.0), rnd.uniform(0, 360), 'stand', False, 1.0, name=f'farmer{k}')
+    c = camera(40, (0.1, 9000))
     def upd(f):
-        fy = -585.0 + VTR * 1.0 * f; train_at(T, fy)
+        fy = -560.0 + VTR * f; train_at(T, fy)
         u = eio(f / NF)
-        cam = lv((-42.0, -536.0, 1.6), (-37.0, -523.0, 2.4), u)
-        tgt = lv((-2.0, -455.0, 7.0), (0.0, -455.0, 11.0), u)
-        look(c, cam + shake(f, 0.02, 6), tgt)
+        cy = -660.0 + 0.62 * VTR * f
+        cam = Vector((-30.0 + 3.0 * u, cy, 21.0 + 5.0 * u))
+        tgt = Vector((-1.0, cy + 70.0 + 12.0 * u, 9.0))
+        look(c, cam, tgt)
     UPD = upd
 
 
-# ---------------------------------------------------------------- S08 the long nose — close tracking shot
+# ---------------------------------------------------------------- S08 the long nose — matched-speed close hero, slow slide along the nose
 def sh_s08():
     global UPD
     golden_corridor(sun_az=-120.0, cy=-900.0, R=700.0, ntree=200, y0=-2000, y1=600)
     T = bullet_train('bt', TCX[1], 0.0)
+    for nm_ in ('hsr_mast1', 'hsr_marm1', 'hsr_marm21', 'hsr_mbr1'):
+        o_ = bpy.data.objects.get(nm_)
+        if o_: o_.hide_render = True
     S.view_settings.exposure = float(os.environ.get('EXPO', '-0.35'))
-    c = camera(40, (0.05, 9000))
-    dof(c, 5.0, 4.0)
+    c = camera(24, (0.05, 9000))
+    dof(c, 7.0, 5.6)
     def upd(f):
         fy = -1100.0 + VTR * f; train_at(T, fy)
         u = eio(f / NF)
-        cam = Vector((TCX[1] + 4.2, fy - 11.0 + 6.0 * u, RAIL + 2.6 - 0.3 * u))
-        tgt = Vector((TCX[1], fy - 5.5 + 2.0 * u, RAIL + 1.5))
-        look(c, cam + shake(f, 0.025, 7, 2.0), tgt)
+        cam = Vector((TCX[1] + 2.7, fy + lerp(6.0, 2.0, u), RAIL + lerp(2.3, 1.7, u)))
+        tgt = Vector((TCX[1] + 0.1, fy - lerp(6.0, 9.0, u), RAIL + 1.45))
+        look(c, cam, tgt)
         c.data.dof.focus_distance = (tgt - cam).length
         trk('nose', f, (TCX[1], fy - 4.0, RAIL + 2.0))
     UPD = upd
@@ -3314,7 +3393,6 @@ def sh_s10():
         x, y = pv.location.x, pv.location.y
         if y < 4.0 and abs(x) < 16: pv.location.z = -50; continue
         pv.location.z = hh(x, y) - 0.4
-    grass(30.0, -40.0, 22.0, 700, seed=5, avoid=lambda x, y: abs(x) < 8)
     # tunnel hood (Shinkansen-style buffer hood) + portal wall
     cm = tex_mat('conc_portal', 'concrete_wall_008', 0.12, tint=(0.62, 0.62, 0.62), nrm=1.0, sat=0.4)
     ro, ri = 6.6, 5.9
@@ -3336,12 +3414,12 @@ def sh_s10():
     T = bullet_train('bt', TCX[1], 0.0, z=rt)
     golden_haze((0.95, 0.64, 0.42), 1 / 1700.0)
     S.view_settings.exposure = float(os.environ.get('EXPO', '-0.35'))
-    c = camera(30, (0.1, 9000))
+    c = camera(42, (0.1, 9000))
     def upd(f):
-        fy = -95.0 + VTR * f; train_at(T, fy)
+        fy = -128.0 + VTR * f; train_at(T, fy)
         u = eio(f / NF)
-        cam = lv((30.0, -46.0, rt + 4.5), (27.0, -38.0, rt + 4.0), u)
-        look(c, cam + shake(f, 0.02, 8), Vector((0.0, -9.0, rt + 3.4)))
+        cam = lv((20.0, 22.0, rt + 30.0), (18.0, 17.0, rt + 26.0), u)
+        look(c, cam, lv((1.5, -62.0, rt), (1.5, -48.0, rt), u))
         trk('portal', f, (0.0, -18.0, rt + 3.0))
     UPD = upd
 
@@ -3403,7 +3481,7 @@ def sh_s11():
         return Vector(P[-1][1]), Vector(P[-1][2])
     def upd(f):
         cp, tp = pose_at(f)
-        look(c, cp + shake(f, 0.0015, 9, 0.6), tp)
+        look(c, cp, tp)
         c.data.dof.focus_distance = (tp - cp).length
         # stamp: hover -> press at f52 -> lift
         hit = 52
@@ -3417,7 +3495,7 @@ def sh_s11():
     UPD = upd
 
 
-# ---------------------------------------------------------------- S12 Patna: Golghar at sunrise, the bullet train streaks behind
+# ---------------------------------------------------------------- S12 Patna: train races toward camera on the viaduct, Golghar on the skyline behind
 def sh_s12():
     FIELD_GREEN[0] = True
     global UPD
@@ -3427,24 +3505,44 @@ def sh_s12():
     lawn = tex_mat('s12_lawn', 'aerial_grass_rock', 0.05, tint=(0.50, 0.78, 0.30), nrm=0.6, sat=1.4)
     gg = bpy.data.objects.get('gh_ground')
     if gg: gg.data.materials.clear(); gg.data.materials.append(lawn)
-    grass(-70.0, -30.0, 30.0, 1800, seed=12, sc=(2.4, 4.0), avoid=lambda x, y: x * x + y * y < 40 * 40)
     gh_lamps(34.0 - 1.2)
     gh_trees()
-    XO = 210.0
-    t = city(seed=5, rmin=230, rmax=1500, n=800, night=False, exclude_box=(XO - 60, XO + 60, -6000, 6000))
+    XO = float(os.environ.get('XO', '78'))
+    t = city(seed=5, rmin=230, rmax=1500, n=800, night=False, exclude_box=(XO - 40, XO + 40, -6000, 6000))
     corridor(-2400, 2400, xo=XO)
     T = bullet_train('bt', XO + TCX[0], 0.0)
+    rnd_ = random.Random(12)
+    trees([(rnd_.uniform(XO - 70, XO - 22), rnd_.uniform(60, 215)) for _ in range(26)], seed=6, sc=(1.2, 2.0))
     golden_haze((0.95, 0.70, 0.50), 1 / 1300.0)
     S.view_settings.exposure = float(os.environ.get('EXPO', '-0.25'))
-    c = camera(30, (0.1, 9000))
+    c = camera(float(os.environ.get('S12L', '35')), (0.1, 9000))
+    CY = float(os.environ.get('S12CY', '272'))
     def upd(f):
-        fy = -170.0 + VTR * 0.75 * f; train_at(T, fy)
+        fy = -80.0 + 0.78 * VTR * f; train_at(T, fy)
         u = eio(f / NF)
-        cam = lv((-95.0, -36.0, 5.0), (-82.0, -24.0, 20.0), u)
-        tgt = lv((0.0, 0.0, 15.0), (60.0, 4.0, 14.0), u)
-        look(c, cam + shake(f, 0.03, 10), tgt)
-        c.data.lens = lerp(30, 28, u)
-        trk('golghar', f, (0, 0, 30.0)); trk('train', f, (XO + TCX[0], fy - 30, RAIL + 2))
+        cam = Vector((XO - 7.4, CY - 6.0 * u, RAIL + 2.6 - 0.5 * u))
+        tgt = lv((XO - 34.0, 0.0, 7.0), (XO - 14.0, 0.0, 5.0), eio((f - 50) / (NF - 50.0)))
+        look(c, cam, tgt)
+        trk('golghar', f, (0, 0, 30.0)); trk('train', f, (XO + TCX[0], fy - 10, RAIL + 2))
+    UPD = upd
+
+
+# ---------------------------------------------------------------- S14 "manzoori": drone crane-up from behind the trees, train glides in at 3/4 over the viaduct
+def sh_s14():
+    FIELD_GREEN[0] = True
+    global UPD
+    golden_corridor(sun_az=-35.0, cy=-350.0, R=650.0, ntree=220)
+    T = bullet_train('bt', TCX[0], 0.0)
+    trees([(-36.0, -246.0), (-18.0, -250.0), (-44.0, -266.0), (-12.0, -270.0)], seed=8, sc=(1.2, 1.6))
+    S.view_settings.exposure = float(os.environ.get('EXPO', '-0.35'))
+    c = camera(float(os.environ.get('S14L', '38')), (0.1, 9000))
+    def upd(f):
+        fy = -470.0 + 0.72 * VTR * f; train_at(T, fy)
+        u = eio(f / NF)
+        cam = Vector((-30.0 + 5.0 * u, -212.0 - 14.0 * u, lerp(11.0, 30.0, u)))
+        tgt = Vector((lerp(-4.0, 0.0, u), fy - lerp(40.0, 32.0, u), lerp(RAIL + 1.0, RAIL - 3.0, u)))
+        look(c, cam, tgt)
+        trk('train', f, (TCX[0], fy - 20, RAIL + 2))
     UPD = upd
 
 # ======================================================================= build + render
