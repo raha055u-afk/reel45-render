@@ -3510,18 +3510,21 @@ def sh_s12():
     t = city(seed=5, rmin=230, rmax=1500, n=800, night=False, exclude_box=(XO - 40, XO + 40, -6000, 6000))
     corridor(-2400, 2400, xo=XO)
     T = bullet_train('bt', XO + TCX[0], 0.0)
+    for nm_ in ('hsr_mast1', 'hsr_marm1', 'hsr_marm21', 'hsr_mbr1'):
+        o_ = bpy.data.objects.get(nm_)
+        if o_: o_.hide_render = True
     rnd_ = random.Random(12)
     trees([(rnd_.uniform(XO - 70, XO - 22), rnd_.uniform(60, 215)) for _ in range(26)], seed=6, sc=(1.2, 2.0))
     golden_haze((0.95, 0.70, 0.50), 1 / 1300.0)
     S.view_settings.exposure = float(os.environ.get('EXPO', '-0.25'))
-    c = camera(float(os.environ.get('S12L', '35')), (0.1, 9000))
-    CY = float(os.environ.get('S12CY', '272'))
+    c = camera(float(os.environ.get('S12L', '30')), (0.1, 9000))
     def upd(f):
-        fy = -80.0 + 0.78 * VTR * f; train_at(T, fy)
-        u = eio(f / NF)
-        cam = Vector((XO - 7.4, CY - 6.0 * u, RAIL + 2.6 - 0.5 * u))
-        tgt = lv((XO - 34.0, 0.0, 7.0), (XO - 14.0, 0.0, 5.0), eio((f - 50) / (NF - 50.0)))
-        look(c, cam, tgt)
+        cy_ = 115.0 + 0.71 * (f - 1); D = 30.0 - 0.18 * (f - 1)
+        fy = cy_ - D; train_at(T, fy)
+        cam = Vector((XO + TCX[0] + 10.4, cy_, RAIL + 8.0))
+        nz = Vector((XO + TCX[0], fy - 7.0, RAIL + 1.2)); gh = Vector((0.0, 0.0, 18.0))
+        d_ = ((nz - cam).normalized() * 0.55 + (gh - cam).normalized() * 0.45).normalized()
+        look(c, cam, cam + d_ * 50.0)
         trk('golghar', f, (0, 0, 30.0)); trk('train', f, (XO + TCX[0], fy - 10, RAIL + 2))
     UPD = upd
 
