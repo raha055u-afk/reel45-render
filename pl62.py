@@ -10,7 +10,7 @@ OUT = os.environ.get('OUT', f'/home/user/reel62/build/st')
 LOW = bool(os.environ.get('LOWMEM'))
 SHOTS = {'S01': (0, 106), 'S02': (106, 210), 'S03': (210, 310), 'S04': (310, 535), 'S05': (535, 675), 'S06': (675, 802),
          'S07': (802, 860), 'S08': (860, 890), 'S09': (890, 935), 'S10': (935, 978), 'S11': (978, 1178), 'S12': (1178, 1300),
-         'S13': (1300, 1350), 'S14': (0, 90), 'T0': (0, 10), 'T1': (0, 10), 'T2': (0, 10)}
+         'S13': (1300, 1350), 'S14': (0, 90), 'S15': (0, 86), 'T0': (0, 10), 'T1': (0, 10), 'T2': (0, 10)}
 G0, G1 = SHOTS[SID]
 NF = G1 - G0
 os.makedirs(OUT, exist_ok=True)
@@ -3545,6 +3545,24 @@ def sh_s14():
         tgt = Vector((lerp(-4.0, 0.0, u), fy - lerp(40.0, 32.0, u), lerp(RAIL + 1.0, RAIL - 3.0, u)))
         look(c, cam, tgt)
         trk('train', f, (TCX[0], fy - 20, RAIL + 2))
+    UPD = upd
+
+
+# ---------------------------------------------------------------- S15 "desh ki pehli bullet train": top-down drone, matched speed, long golden-hour shadow on the fields
+def sh_s15():
+    FIELD_GREEN[0] = True
+    global UPD
+    golden_corridor(sun_az=float(os.environ.get('S15SUN', '-95')), cy=-900.0, R=700.0, ntree=260)
+    T = bullet_train('bt', TCX[1], 0.0)
+    S.view_settings.exposure = float(os.environ.get('EXPO', '-0.35'))
+    c = camera(float(os.environ.get('S15L', '30')), (0.1, 9000))
+    def upd(f):
+        fy = -1300.0 + VTR * f; train_at(T, fy)
+        u = eio(f / NF)
+        cam = Vector((TCX[1] + 5.0, fy + 70.0 - 0.25 * f, RAIL + 38.0 - 4.0 * u))
+        c.location = cam
+        c.rotation_euler = (math.radians(58.0), 0.0, math.radians(180.0 + lerp(-10.0, 4.0, u)))
+        trk('train', f, (TCX[1], fy - 10, RAIL + 2))
     UPD = upd
 
 # ======================================================================= build + render
