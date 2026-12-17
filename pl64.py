@@ -5635,12 +5635,28 @@ def sh_s07e():
     sweep = area('sweep', (-3.0, -2.0, 0.0), (0, 0, 0), 0.0, (1.0, 0.92, 0.8), 0.5)
     c = camera(40, (0.01, 2000)); dof(c, 4.0, 4.0)
     TE = 1.1
+    SVGP = os.environ.get('EINSVG', f'{A}/svg/einstein')
+    LAY = []
+    if os.path.exists(SVGP):           # Baidu Unlimited-SVG layered redraw of the portrait -> real stacked 3D relief
+        if os.path.isdir(SVGP): svr, LAY = svg_relief_layers(SVGP, height=1.86, depth=float(os.environ.get('SVD', '0.22')))
+        else: svr, LAY = svg_relief(SVGP, height=1.86, depth=float(os.environ.get('SVD', '0.22')))
+        svr.rotation_euler = (math.radians(90), 0, 0); svr.location = (0, -0.03, 0)
+        ph.hide_render = True
+        key = area('svkey', (-1.9, -3.0, 1.7), (0, 0, 0.1), 0.0, (1.0, 0.93, 0.84), 1.0)
+        fil = area('svfill', (2.2, -2.6, -0.6), (0, 0, 0), 0.0, (0.6, 0.75, 1.0), 2.0)
+    NL = max(1, len(LAY))
     def upd(f):
         t = tfr(f); T = NF / 25.0; k = eio(t / T)
         loc = Vector((1.3, -5.2, 0.5)).lerp(Vector((0.9, -4.2, 0.3)), k)
         look(c, loc, Vector((0.0, 0, 0.05))); c.data.dof.focus_distance = loc.length
         rv = ease((t - (TE - 0.15)) / 0.45)
         setv('phA', rv); setv('edA', 0.12 + 0.4 * rv)
+        if LAY:
+            kl = ease(t / 0.4); key.data.energy = float(os.environ.get('SVK', '300')) * kl; fil.data.energy = 0.2 * key.data.energy
+        for i, (o, z0) in enumerate(LAY):      # layers fly in back-to-front and lock into the stack
+            ti = 0.05 + 0.85 * i / NL; e = eio((t - ti) / 0.35)
+            o.hide_render = t < ti
+            o.location.z = z0 + (1.0 - e) * 0.9
         sx = lerp(-3.0, 3.0, ease((t - (TE - 0.2)) / 0.7))
         sweep.location = (sx, -2.0, 0.6); sweep.data.energy = 400.0 * math.sin(math.pi * ease((t - (TE - 0.2)) / 0.7))
         setv('gridA', 0.15 + 0.85 * ease((t - 0.0) / 1.4))
@@ -6153,6 +6169,89 @@ def sh_s13():
         tgt = Vector((0, 0, lerp(14.0, 31.0, eio((t - 0.2) / (T - 0.2))) + lift * 0.8))
         look(c, loc, tgt)
     UPD = upd
+
+
+# ---------------------------------------------------------------- Unlimited-SVG (Baidu) layered portrait -> stacked 3D relief
+def svg_relief(path, height=1.88, depth=0.16, ext=0.0009, rough=0.55):
+    """import a layered SVG (from baidu/Unlimited-SVG), normalise it to `height`, and stack every path as its own
+    extruded slab in document order (back -> front along local +Z). Returns (root, [(obj, z_rest), ...])."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_curve.svg(filepath=path)
+    objs = [o for o in bpy.data.objects if o not in before and o.type == 'CURVE']
+    objs.sort(key=lambda o: int(o.name.rsplit('.', 1)[1]) if '.' in o.name and o.name.rsplit('.', 1)[1].isdigit() else 0)
+    root = link(bpy.data.objects.new('svroot', None))
+    if not objs: return root, []
+    xs, ys = [], []
+    for o in objs:
+        for c in o.bound_box: v = o.matrix_world @ Vector(c); xs.append(v.x); ys.append(v.y)
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2; s = height / max(1e-6, max(ys) - min(ys))
+    N = len(objs); dz = depth / max(1, N - 1); out = []; mcache = {}
+    for i, o in enumerate(objs):
+        for c_ in bpy.context.scene.collection.children:
+            if o.name in c_.objects: c_.objects.unlink(o)
+        if o.name not in bpy.context.scene.collection.objects: bpy.context.scene.collection.objects.link(o)
+        o.data.dimensions = '2D'; o.data.fill_mode = 'BOTH'; o.data.extrude = ext; o.data.resolution_u = 6
+        col = tuple(o.data.materials[0].diffuse_color[:3]) if o.data.materials else (0.5, 0.5, 0.5)
+        key = tuple(round(c, 2) for c in col)
+        if key not in mcache:
+            m = principled_mat(f'svl_{len(mcache)}', col, rough); m['sk'] = 'clean'; mcache[key] = m
+        o.data.materials.clear(); o.data.materials.append(mcache[key])
+        o.parent = root; o.location = ((o.location.x - cx) * s, (o.location.y - cy) * s, i * dz); o.scale = (s, s, s)
+        o.visible_glossy = False
+        out.append((o, i * dz))
+    print('SVGRELIEF', N, 'scale', round(s, 2), [round(v, 3) for v in objs[-1].dimensions], flush=True)
+    return root, out
+
+
+def _srgb2lin(h):
+    c = [int(h[i:i + 2], 16) / 255.0 for i in (1, 3, 5)]
+    return tuple(v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c)
+
+
+def svg_relief_layers(d, height=1.86, depth=0.22, ext=0.0035, min_op=0.2):
+    """build a Baidu Unlimited-SVG redraw (split by svg/split.py) as a physical layered relief:
+    fills -> extruded slabs, strokes -> bevelled tubes, stacked back->front in drawing order."""
+    meta = json.load(open(f'{d}/layers.json')); L = meta['layers']
+    root = link(bpy.data.objects.new('svroot', None)); out = []; mats = {}
+    px = 0.0254 / 90.0
+    keep = [l for l in L if l['op'] >= (min_op if l['kind'] == 'fill' else 0.3) and not l.get('filt') and l.get('gid') not in ('cheek', 'vignette')]
+    N = len(keep); dz = depth / max(1, N - 1)
+    built = []
+    for i, l in enumerate(keep):
+        before = set(bpy.data.objects)
+        bpy.ops.import_curve.svg(filepath=f"{d}/{l['file']}")
+        new = [o for o in bpy.data.objects if o not in before and o.type == 'CURVE']
+        for c_ in list(bpy.data.collections):
+            if c_.name.startswith(l['file']): 
+                for o in list(c_.objects): c_.objects.unlink(o)
+                bpy.data.collections.remove(c_)
+        for o in new:
+            if o.name not in bpy.context.scene.collection.objects: bpy.context.scene.collection.objects.link(o)
+            built.append((o, l, i))
+    if not built: return root, []
+    bg = [o for o, l, i in built if l['file'] == 'L0000.svg'] or [built[0][0]]
+    bb = [bg[0].matrix_world @ Vector(c) for c in bg[0].bound_box]
+    x0, x1 = min(v.x for v in bb), max(v.x for v in bb); y0, y1 = min(v.y for v in bb), max(v.y for v in bb)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; s = height / max(1e-6, y1 - y0)
+    for o, l, i in built:
+        key = (l['col'], l['op'])
+        if key not in mats:
+            m = principled_mat(f'svl_{len(mats)}', _srgb2lin(l['col']), 0.62); m['sk'] = 'clean'
+            bs = m.node_tree.nodes.get('Principled BSDF')
+            if bs and l['op'] < 0.98: bs.inputs['Alpha'].default_value = l['op']
+            mats[key] = m
+        cu = o.data; cu.materials.clear(); cu.materials.append(mats[key]); cu.resolution_u = 8
+        if l['kind'] == 'stroke':
+            cu.dimensions = '3D'; cu.fill_mode = 'FULL'; cu.extrude = 0.0
+            cu.bevel_depth = max(0.4, l['sw']) * px / 2.0; cu.bevel_resolution = 2
+        else:
+            cu.dimensions = '2D'; cu.fill_mode = 'BOTH'; cu.extrude = ext / s
+        o.parent = root; o.scale = (s, s, s)
+        o.location = (o.location.x * s - cx * s, o.location.y * s - cy * s, i * dz)
+        o.visible_glossy = False
+        out.append((o, i * dz))
+    print('SVGLAYERS', len(L), 'kept', N, 'objs', len(out), 'scale', round(s, 2), flush=True)
+    return root, out
 
 # ======================================================================= build + render
 BUILD = {k: globals()['sh_' + k.lower()] for k in SHOTS if ('sh_' + k.lower()) in globals()}
