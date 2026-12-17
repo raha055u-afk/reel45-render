@@ -5832,11 +5832,11 @@ def sh_s10c():
     """B25 'ghadi theek utni hi bhaagi' — CRT close: measured trace draws and lands on Einstein's line, check mark"""
     global UPD
     R = control_room()
-    c = camera(50, (0.005, 100)); dof(c, 0.6, 4.0)
+    c = camera(40, (0.005, 100)); dof(c, 0.75, 5.6)
     def upd(f):
         t = tfr(f); T = NF / 25.0; k = eio(t / T)
-        tgt = R['crt'].matrix_world @ Vector((0, -0.07, 0))
-        loc = tgt + Vector((0.18, -0.62, 0.06)).lerp(Vector((0.08, -0.5, 0.02)), k)
+        tgt = R['crt'].matrix_world @ Vector((0.012, -0.07, -0.005))
+        loc = tgt + Vector((0.15, -0.78, 0.05)).lerp(Vector((0.06, -0.66, 0.02)), k)
         look(c, loc, tgt); c.data.dof.focus_distance = (loc - tgt).length
         setv('prP', 1.0); setv('prA', 1.0); setv('qA', 0.0)
         setv('msP', ramp(t, 0.15, 1.05)); setv('msA', 1.0)
