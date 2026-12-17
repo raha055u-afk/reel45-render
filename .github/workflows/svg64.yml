@@ -1,0 +1,17 @@
+name: svg64
+on: workflow_dispatch
+jobs:
+  svg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: |
+          pip install -q torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q transformers==4.46.3 tokenizers==0.20.3 safetensors einops addict easydict accelerate pillow huggingface_hub
+      - run: python svgcpu.py svg_in/einstein.jpg@0.5 svg_in/einstein.jpg@0.7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: svg64_out, path: out/}
