@@ -12,6 +12,12 @@ class _AC(_ac):
 torch.autocast = _AC
 torch.cuda.is_available = lambda: False
 mp = snapshot_download('baidu/Unlimited-SVG')
+import transformers.modeling_utils as _mu
+from safetensors.torch import load_file as _lf
+_olsd = _mu.load_state_dict
+def _lsd(cf, *a, **k):
+    return _lf(str(cf)) if str(cf).endswith('.safetensors') else _olsd(cf, *a, **k)
+_mu.load_state_dict = _lsd
 tok = AutoTokenizer.from_pretrained(mp, trust_remote_code=True)
 model = AutoModel.from_pretrained(mp, trust_remote_code=True, use_safetensors=True, torch_dtype=torch.bfloat16, attn_implementation='eager', low_cpu_mem_usage=True).eval()
 og = model.generate; CFG = {}
