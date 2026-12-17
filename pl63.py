@@ -4401,28 +4401,30 @@ def longewala_set(night=True):
 def sh_s08():
     global UPD
     sky('qwantani_moonrise_puresky', sun_az=120, strength=0.04, tint=(0.6, 0.7, 1.0), stars=2.5)
-    sun_at(18, 120, 0.25, (0.6, 0.7, 1.0))
+    sun_at(18, 120, 0.5, (0.6, 0.7, 1.0))
     d, hf, zf, tanks = longewala_set()
     # tank headlights / commander lamps
     for i, (x, y) in enumerate(TANK_COL[:7]):
-        spot(f'hl{i}', (x, y - 3.2, zf(x, y) + 1.4), (x * 0.6, y - 60, 0), 3500.0, (1.0, 0.85, 0.6), ang=40, blend=0.6, r=0.2)
-        sph(f'hlb{i}', 0.16, (x, y - 3.4, zf(x, y) + 1.4), glow_mat('hlg', (1.0, 0.88, 0.65), 60.0), 2)
-    fl = [flare(f'fl{i}', (x, y, 160.0)) for i, (x, y) in enumerate(((-60, 140), (50, 220), (0, 320)))]
+        bpy.context.view_layer.update()
+        for o_ in (spot(f'hl{i}', (x, y - 3.2, zf(x, y) + 1.4), (x * 0.6, y - 60, 0), 1.2e4, (1.0, 0.85, 0.6), ang=40, blend=0.6, r=0.2),
+                   sph(f'hlb{i}', 0.18, (x, y - 3.4, zf(x, y) + 1.4), glow_mat('hlg', (1.0, 0.88, 0.65), 120.0), 2)):
+            mw = o_.matrix_world.copy(); o_.parent = tanks[i]; o_.matrix_world = mw
+    fl = [flare(f'fl{i}', (x, y, 160.0)) for i, (x, y) in enumerate(((-45, 90), (40, 150), (-5, 230)))]
     tr = [tracer_stream('ltr', (-1.0, 3.0, 1.5), 85, 1.2, n=8, spd=1.6, seed=5, col=(1.0, 0.4, 0.15))]
     haze_mat_all((0.03, 0.03, 0.04), 1 / 420.0)
-    c = camera(55, (0.05, 5000))
+    c = camera(32, (0.05, 5000))
     def upd(f):
         u = eio(f / NF)
         for i, t in enumerate(tanks):
             t.location.y = TANK_COL[i][1] - f * 0.05
         for i, (s_, L) in enumerate(fl):
-            s_.location.z = 160.0 - (f + i * 40) * 0.25
-            L.data.energy = 3.0e5 * (0.85 + 0.15 * math.sin(f * 0.9 + i))
+            s_.location.z = 120.0 - (f + i * 40) * 0.25
+            L.data.energy = 3.5e5 * (0.85 + 0.15 * math.sin(f * 0.9 + i))
         for d_ in tr: tracer_set(d_, f, burst=(60, 120))
-        cam = Vector((-2.6, -3.2, zf(-2.6, -3.2) + 1.35)).lerp(Vector((-1.9, -1.6, zf(-1.9, -1.6) + 1.6)), u)
-        tg = Vector((2.0, 150.0, 2.0))
+        cam = Vector((-3.6, -4.6, zf(-3.6, -4.6) + 1.65)).lerp(Vector((-2.3, -3.0, zf(-2.3, -3.0) + 1.75)), u)
+        tg = Vector((5.0, 60.0, 1.2)).lerp(Vector((5.5, 80.0, 2.2)), u)
         look(c, cam, tg)
-        dof(c, (cam - Vector((0.5, 2.0, 1.4))).length, 4.0)
+        dof(c, (cam - Vector((1.0, 1.8, 1.4))).length, 5.6)
     UPD = upd
 
 
