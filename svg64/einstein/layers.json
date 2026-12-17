@@ -1,0 +1,785 @@
+{
+"viewBox": "0 0 1024 1024",
+"layers": [
+{
+"file": "L0000.svg",
+"kind": "fill",
+"col": "#6a645c",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "back"
+},
+{
+"file": "L0001.svg",
+"kind": "fill",
+"col": "#7b756b",
+"op": 0.237,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "curtain"
+},
+{
+"file": "L0002.svg",
+"kind": "fill",
+"col": "#7b756b",
+"op": 0.154,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "curtain"
+},
+{
+"file": "L0003.svg",
+"kind": "stroke",
+"col": "#b2a99a",
+"op": 0.12,
+"sw": 29.0,
+"tag": "path",
+"filt": true,
+"gid": null
+},
+{
+"file": "L0004.svg",
+"kind": "stroke",
+"col": "#393a34",
+"op": 0.18,
+"sw": 43.0,
+"tag": "path",
+"filt": true,
+"gid": null
+},
+{
+"file": "L0005.svg",
+"kind": "fill",
+"col": "#727168",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "hair"
+},
+{
+"file": "L0006.svg",
+"kind": "fill",
+"col": "#3e4039",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0007.svg",
+"kind": "stroke",
+"col": "#55564d",
+"op": 0.6,
+"sw": 16.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0008.svg",
+"kind": "fill",
+"col": "#4a4c43",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0009.svg",
+"kind": "fill",
+"col": "#8f9084",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0010.svg",
+"kind": "fill",
+"col": "#33332e",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "coat"
+},
+{
+"file": "L0011.svg",
+"kind": "fill",
+"col": "#41413a",
+"op": 0.55,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0012.svg",
+"kind": "fill",
+"col": "#46473e",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "vest"
+},
+{
+"file": "L0013.svg",
+"kind": "fill",
+"col": "#bcbbae",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "shirt"
+},
+{
+"file": "L0014.svg",
+"kind": "fill",
+"col": "#e0ddd0",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0015.svg",
+"kind": "fill",
+"col": "#d8d5c8",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0016.svg",
+"kind": "fill",
+"col": "#4b4c42",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0017.svg",
+"kind": "fill",
+"col": "#626255",
+"op": 0.45,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0018.svg",
+"kind": "fill",
+"col": "#41423a",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0019.svg",
+"kind": "stroke",
+"col": "#a4a294",
+"op": 0.7,
+"sw": 5.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0020.svg",
+"kind": "fill",
+"col": "#bcbbae",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "shirt"
+},
+{
+"file": "L0021.svg",
+"kind": "stroke",
+"col": "#e0dccf",
+"op": 0.55,
+"sw": 5.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0022.svg",
+"kind": "fill",
+"col": "#383933",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "lapel"
+},
+{
+"file": "L0023.svg",
+"kind": "stroke",
+"col": "#5a5a4e",
+"op": 0.4,
+"sw": 3.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0024.svg",
+"kind": "fill",
+"col": "#30322c",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0025.svg",
+"kind": "stroke",
+"col": "#55564b",
+"op": 0.3,
+"sw": 5.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0026.svg",
+"kind": "fill",
+"col": "#292c27",
+"op": 0.55,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0027.svg",
+"kind": "stroke",
+"col": "#646358",
+"op": 0.2,
+"sw": 8.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0028.svg",
+"kind": "stroke",
+"col": "#242722",
+"op": 0.4,
+"sw": 19.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0029.svg",
+"kind": "fill",
+"col": "#a4a398",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "skin"
+},
+{
+"file": "L0030.svg",
+"kind": "fill",
+"col": "#c6c4b8",
+"op": 0.317,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "faceLight"
+},
+{
+"file": "L0031.svg",
+"kind": "fill",
+"col": "#8c8d80",
+"op": 0.55,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0032.svg",
+"kind": "fill",
+"col": "#a4a497",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0033.svg",
+"kind": "stroke",
+"col": "#73766a",
+"op": 0.7,
+"sw": 8.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0034.svg",
+"kind": "stroke",
+"col": "#c0beb0",
+"op": 0.55,
+"sw": 5.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0035.svg",
+"kind": "fill",
+"col": "#a8a79a",
+"op": 0.5,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "cheek"
+},
+{
+"file": "L0036.svg",
+"kind": "stroke",
+"col": "#8c8e80",
+"op": 0.2,
+"sw": 8.0,
+"tag": "path",
+"filt": true,
+"gid": null
+},
+{
+"file": "L0037.svg",
+"kind": "fill",
+"col": "#c7c5b8",
+"op": 0.55,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0038.svg",
+"kind": "stroke",
+"col": "#e0dccf",
+"op": 0.35,
+"sw": 6.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0039.svg",
+"kind": "fill",
+"col": "#b5b4a7",
+"op": 0.55,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0040.svg",
+"kind": "stroke",
+"col": "#d0cdbf",
+"op": 0.3,
+"sw": 11.0,
+"tag": "path",
+"filt": true,
+"gid": null
+},
+{
+"file": "L0041.svg",
+"kind": "fill",
+"col": "#77796d",
+"op": 0.65,
+"sw": 0,
+"tag": "path",
+"filt": true,
+"gid": null
+},
+{
+"file": "L0042.svg",
+"kind": "stroke",
+"col": "#6f7165",
+"op": 0.65,
+"sw": 8.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0043.svg",
+"kind": "fill",
+"col": "#77796c",
+"op": 0.65,
+"sw": 0,
+"tag": "path",
+"filt": true,
+"gid": null
+},
+{
+"file": "L0044.svg",
+"kind": "stroke",
+"col": "#6b6e62",
+"op": 1.0,
+"sw": 8.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0045.svg",
+"kind": "fill",
+"col": "#8b8d7f",
+"op": 0.6,
+"sw": 0,
+"tag": "path",
+"filt": true,
+"gid": null
+},
+{
+"file": "L0046.svg",
+"kind": "fill",
+"col": "#a8a79b",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "nose"
+},
+{
+"file": "L0047.svg",
+"kind": "stroke",
+"col": "#ded9ca",
+"op": 0.6,
+"sw": 8.0,
+"tag": "path",
+"filt": true,
+"gid": null
+},
+{
+"file": "L0048.svg",
+"kind": "fill",
+"col": "#5c6053",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0049.svg",
+"kind": "fill",
+"col": "#66695b",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0050.svg",
+"kind": "stroke",
+"col": "#d0cbbb",
+"op": 0.7,
+"sw": 5.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0051.svg",
+"kind": "stroke",
+"col": "#7d8071",
+"op": 0.45,
+"sw": 8.0,
+"tag": "path",
+"filt": true,
+"gid": null
+},
+{
+"file": "L0052.svg",
+"kind": "stroke",
+"col": "#8b8d7d",
+"op": 0.5,
+"sw": 6.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0053.svg",
+"kind": "fill",
+"col": "#777b6b",
+"op": 0.55,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0054.svg",
+"kind": "stroke",
+"col": "#c6c3b4",
+"op": 0.6,
+"sw": 5.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0055.svg",
+"kind": "fill",
+"col": "#a7a89a",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0056.svg",
+"kind": "fill",
+"col": "#c2c1b3",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0057.svg",
+"kind": "fill",
+"col": "#62675a",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0058.svg",
+"kind": "fill",
+"col": "#343b31",
+"op": 1.0,
+"sw": 0,
+"tag": "ellipse",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0059.svg",
+"kind": "fill",
+"col": "#d9d6c7",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0060.svg",
+"kind": "stroke",
+"col": "#5e6457",
+"op": 1.0,
+"sw": 5.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0061.svg",
+"kind": "stroke",
+"col": "#777c6c",
+"op": 1.0,
+"sw": 4.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0062.svg",
+"kind": "stroke",
+"col": "#b9b9aa",
+"op": 0.65,
+"sw": 5.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0063.svg",
+"kind": "fill",
+"col": "#c3c2b4",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0064.svg",
+"kind": "fill",
+"col": "#63695b",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0065.svg",
+"kind": "fill",
+"col": "#30382d",
+"op": 1.0,
+"sw": 0,
+"tag": "ellipse",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0066.svg",
+"kind": "fill",
+"col": "#e0dccd",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0067.svg",
+"kind": "stroke",
+"col": "#62685a",
+"op": 1.0,
+"sw": 5.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0068.svg",
+"kind": "stroke",
+"col": "#8a8e7d",
+"op": 1.0,
+"sw": 4.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0069.svg",
+"kind": "stroke",
+"col": "#d0cdbd",
+"op": 0.65,
+"sw": 5.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0070.svg",
+"kind": "stroke",
+"col": "#8b8e7e",
+"op": 1.0,
+"sw": 3.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0071.svg",
+"kind": "stroke",
+"col": "#a2a393",
+"op": 1.0,
+"sw": 3.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0072.svg",
+"kind": "fill",
+"col": "#494a40",
+"op": 1.0,
+"sw": 0,
+"tag": "path",
+"filt": false,
+"gid": "moustache"
+},
+{
+"file": "L0073.svg",
+"kind": "stroke",
+"col": "#858679",
+"op": 0.6,
+"sw": 2.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0074.svg",
+"kind": "stroke",
+"col": "#292f26",
+"op": 0.65,
+"sw": 3.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0075.svg",
+"kind": "stroke",
+"col": "#a0a091",
+"op": 0.5,
+"sw": 2.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0076.svg",
+"kind": "stroke",
+"col": "#b0aea1",
+"op": 0.55,
+"sw": 3.0,
+"tag": "path",
+"filt": false,
+"gid": null
+},
+{
+"file": "L0077.svg",
+"kind": "stroke",
+"col": "#a6a597",
+"op": 0.65,
+"sw": 3.0,
+"tag": "path",
+"filt": false,
+"gid": null
+}
+]
+}
