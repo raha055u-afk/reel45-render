@@ -2960,7 +2960,7 @@ def smoke_mat(name, dens=2.5, col=(0.03, 0.028, 0.026), scale=2.6, rise=0.5, see
     fr = _mr(nt, rad, 1.0, 0.35)
     lo_e = _m(nt, 'SUBTRACT', lo, _m(nt, 'MULTIPLY', _m(nt, 'POWER', _m(nt, 'SUBTRACT', 1.0, zn), 3.0), 0.16))
     d0n = nt.new('ShaderNodeMapRange', i_2=hi); nt.l.new(n, d0n.inputs[0]); nt.l.new(lo_e, d0n.inputs[1]); d0 = d0n.outputs[0]
-    top = _mr(nt, zn, 1.0, 0.75); bot = _m(nt, 'POWER', _mr(nt, zn, 0.0, 0.06), 1.5)
+    top = _m(nt, 'POWER', _mr(nt, zn, 1.0, 0.5), 1.6); bot = _m(nt, 'POWER', _mr(nt, zn, 0.0, 0.06), 1.5)
     sh = _m(nt, 'MULTIPLY', _m(nt, 'MULTIPLY', d0, fr), _m(nt, 'MULTIPLY', top, bot))
     dv = nt.new('ShaderNodeValue', name=name + '_d'); dv.outputs[0].default_value = dens
     dd = _m(nt, 'MULTIPLY', sh, dv.outputs[0])
@@ -2977,12 +2977,13 @@ def vol_cyl(name, loc, r, h, mat, verts=24, tilt=(0, 0, 0)):
     """unit-cylinder volume domain scaled to radius r, height h; base at loc"""
     bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=1.0, depth=2.0, location=(0, 0, 0))
     ob = bpy.context.active_object; ob.name = name
-    ob.scale = (r, r, h / 2.0); ob.location = Vector(loc) + Vector((0, 0, h / 2.0)); ob.rotation_euler = tilt
+    ob.scale = (r, r, h / 2.0); ob.rotation_euler = tilt
+    ob.location = Vector(loc) + Euler(tilt).to_matrix() @ Vector((0, 0, h / 2.0))      # base stays anchored at loc when tilted
     ob.data.materials.append(mat); ob.visible_shadow = True
     return ob
 
 
-def fire(name, loc, r=1.0, h=3.0, strength=10.0, smoke_h=0.0, smoke_r=None, smoke_dens=2.5, seed=0.0, light=1500.0, lcol=(1.0, 0.45, 0.12), tilt=(0, 0, 0), rise=2.2, glow=3.0, cone=0.12):
+def fire(name, loc, r=1.0, h=3.0, strength=10.0, smoke_h=0.0, smoke_r=None, smoke_dens=2.5, seed=0.0, light=1500.0, lcol=(1.0, 0.45, 0.12), tilt=(0, 0, 0), rise=2.2, glow=3.0, cone=0.12, smoke_tilt=None):
     """flame volume + optional smoke column + flickering point light. returns dict for anim(fire_tick)."""
     fm = fire_mat('NOEM_fire_' + name, strength=strength, seed=seed, rise=rise)
     fo = vol_cyl('fire_' + name, loc, r, h, fm, tilt=tilt)
@@ -2990,7 +2991,7 @@ def fire(name, loc, r=1.0, h=3.0, strength=10.0, smoke_h=0.0, smoke_r=None, smok
     if smoke_h > 0:
         sr = smoke_r or r * 2.2
         sm = smoke_mat('smk_' + name, dens=smoke_dens, seed=seed + 3.0, glow=0.0, rise=0.35, cone=cone)
-        so = vol_cyl('smoke_' + name, Vector(loc) + Vector((0, 0, h * 0.5)), sr, smoke_h, sm, tilt=tilt)
+        so = vol_cyl('smoke_' + name, Vector(loc) + Vector((0, 0, h * 0.5)), sr, smoke_h, sm, tilt=smoke_tilt if smoke_tilt is not None else tilt)
         d['s'] = sm.name; d['sobj'] = so
     if light > 0:
         L = point('L_' + name, Vector(loc) + Vector((0, 0, h * 0.4)), light, lcol, r=r * 0.8)
@@ -3694,7 +3695,7 @@ def missile_mat(name, prog, col=(1.0, 0.55, 0.2), head=60.0, trail=1.2, decay=14
     hd = _m(nt, 'MULTIPLY', _mr(nt, d, 0.0, 4.0, 1.0, 0.0), head)
     tl = _m(nt, 'MULTIPLY', _mr(nt, d, 0.0, decay, 1.0, 0.0), trail)
     e = nt.new('ShaderNodeEmission'); e.inputs[0].default_value = (*col, 1); nt.l.new(_m(nt, 'ADD', hd, tl), e.inputs[1])
-    fac = _m(nt, 'MULTIPLY', lt, _mr(nt, d, 0.0, decay * 1.5, 1.0, 0.0))
+    fac = _m(nt, 'MULTIPLY', lt, _m(nt, 'POWER', _mr(nt, d, 0.0, decay * 0.9, 1.0, 0.0), 1.6))
     tr = nt.new('ShaderNodeBsdfTransparent'); mx = nt.new('ShaderNodeMixShader'); nt.l.new(fac, mx.inputs[0]); nt.ln(tr, mx, 0, 1); nt.ln(e, mx, 0, 2)
     o = nt.new('ShaderNodeOutputMaterial'); nt.ln(mx, o); m.blend_method = 'BLEND'; m['smart_done'] = 1
     return m
@@ -4007,7 +4008,7 @@ def basantar_set(fire_k=1.0):
     fd2 = fire('deck2', (-0.5, -3.6, 1.95), r=0.55, h=1.5, strength=12.0 * fire_k, seed=5.0, light=0)
     # a hit Patton burning in the distance
     fp = fire('patfire', (-26, 70, 1.6), r=1.0, h=3.0, strength=12.0, smoke_h=30.0, smoke_r=6.0, smoke_dens=3.0, seed=7.0, light=3000)
-    haze_mat_all((0.62, 0.64, 0.66), 1 / 85.0)
+    haze_mat_all((0.62, 0.64, 0.66), 1 / 140.0)
     return piv, tur, barrel, pat, pts, [fd, fd2, fp]
 
 
@@ -4038,7 +4039,7 @@ def sh_s11():
     tgt_pat = pat[TI]
     ex = flash('hit', Vector((pts[TI][0], pts[TI][1], 1.8)), r=2.0, strength=40.0, col=(1.0, 0.55, 0.2))
     hy = pts[TI][1] - 8.6 - (96 + 9) * 0.075
-    hf = fire('hitf', (pts[TI][0], hy, 1.6), r=1.0, h=2.6, strength=14.0, smoke_h=22.0, smoke_r=5.0, smoke_dens=3.0, seed=11.0, light=0)
+    hf = fire('hitf', (pts[TI][0], hy, 1.6), r=1.0, h=2.6, strength=14.0, smoke_h=30.0, smoke_r=4.5, smoke_dens=1.0, seed=11.0, light=0, cone=0.25, smoke_tilt=(0, math.radians(10), 0))
     for o_ in (hf['obj'], hf['sobj']): o_.hide_render = True
     sm_m = smoke_mat('smk_muz', dens=0.0, col=(0.5, 0.48, 0.45), scale=1.5, rise=0.3, seed=1.0)
     smo = vol_cyl('muzsmoke', tip0 + gun_dir * 1.5 - Vector((0, 0, 1.6)), 2.5, 4.0, sm_m)
@@ -4055,13 +4056,13 @@ def sh_s11():
         for i, p in enumerate(pat): p.location.y = pts[i][1] - 8.6 - min(f, 105 if i == TI else 9999) * 0.075
         for d in fires + [hf]: fire_tick(d, f)
         for o_ in (hf['obj'], hf['sobj']): o_.hide_render = f < 106
-        setv(hf['s'] + '_d', 2.2 * ease((f - 106) / 18.0))
+        setv(hf['s'] + '_d', 0.9 * ease((f - 106) / 18.0))
         # recoil
         k = 0.0
         if f >= FIRE: k = ease((f - FIRE) / 2.0) * (1 - ease((f - FIRE - 3) / 18.0))
         for o, l0 in zip(barrel, b0): o.location = l0 + Vector((0, 0.38 * k, 0))
         flash_set(fl, max(0.0, 1 - (f - FIRE) / 4.0) if f >= FIRE else 0.0, w=6000.0)
-        setv('smk_muz_d', 0.35 * ease((f - FIRE) / 3.0) * (1 - ease((f - FIRE - 10) / 30.0)) if f >= FIRE else 0.0); setv('smk_muz_t', f / 25.0)
+        setv('smk_muz_d', 1.1 * ease((f - FIRE) / 3.0) * (1 - ease((f - FIRE - 10) / 30.0)) if f >= FIRE else 0.0); setv('smk_muz_t', f / 25.0)
         ex['o'].location = tgt_pat.location + Vector((0, 0, 1.8))
         flash_set(ex, max(0.0, 1 - (f - FIRE - 9) / 8.0) if f >= FIRE + 9 else 0.0, w=60000.0)
         cam = Vector((-3.3, -10.2, 4.7)).lerp(Vector((-2.8, -9.0, 4.45)), u)
@@ -4243,7 +4244,7 @@ def sh_s05():
           tracer_stream('trC', (20, 200, 1.0), 95, 45, n=10, spd=1.0, seed=3)]
     # bomb strike on the far runway at f42 -> fire
     ex = flash('bomb', Vector((-14, 95, 4.0)), r=7.0, strength=40.0, col=(1.0, 0.5, 0.15))
-    fb = fire('rw', (-14, 95, 6.5), r=5.0, h=12.0, strength=16.0, smoke_h=70.0, smoke_r=14.0, smoke_dens=0.9, seed=3.0, light=0, cone=0.3)
+    fb = fire('rw', (-14, 95, 6.5), r=5.0, h=12.0, strength=16.0, smoke_h=75.0, smoke_r=12.0, smoke_dens=0.35, seed=3.0, light=2.0e4, cone=0.35, smoke_tilt=(math.radians(-14), math.radians(-6), 0))
     for o_ in (fb['obj'], fb['sobj']): o_.hide_render = True
     Lb = point('Lbomb', (-13, 88, 8.0), 0.0, (1.0, 0.5, 0.18), r=3.0)
     # jawan at the pen mouth looking up with binoculars
@@ -4285,9 +4286,14 @@ def sh_s06():
     boats = [osa_boat('osa0', (0, 0, -0.35)), osa_boat('osa1', (-34, -46, -0.35)), osa_boat('osa2', (30, -88, -0.35))]
     # Styx launch from the lead boat at f40: climbs then skims toward Karachi (+Y)
     L0 = Vector((0, 8.0, 3.5))
-    mp = [L0 + Vector((0, d, 0.0)) + Vector((0, 0, 60 * (1 - math.exp(-d / 90.0)) - 0.00002 * d * d)) for d in np.linspace(0, 1500, 220)]
+    mp = [L0 + Vector((-0.9 * d, 0.2 * d, 55 * (1 - math.exp(-d / 100.0)) - 0.00001 * d * d)) for d in np.linspace(0, 1500, 220)]
     lens = np.cumsum([0] + [(mp[i + 1] - mp[i]).length for i in range(len(mp) - 1)])
-    mis = curve_obj('styx', mp, 0.2, missile_mat('NOEM_styx', 'styxp', L=float(lens[-1]), head=300.0, trail=2.5, decay=70.0), sides=8)
+    smat = missile_mat('NOEM_styx', 'styxp', L=1.0, head=300.0, trail=2.5, decay=120.0)
+    MP = np.array([tuple(p) for p in mp])
+    def arc(sv): return Vector([float(np.interp(sv, lens, MP[:, k])) for k in range(3)])
+    state = {'o': None}
+    tcn = [n_ for n_ in smat.node_tree.nodes if n_.bl_idname == 'ShaderNodeSeparateXYZ'][0]
+    umul = [l_.to_node for l_ in smat.node_tree.links if l_.from_node == tcn and l_.from_socket.name == 'X']
     ml = point('Lstyx', L0, 0.0, (1.0, 0.6, 0.25), r=0.6)
     c = camera(30, (0.05, 6000))
     def upd(f):
@@ -4299,16 +4305,21 @@ def sh_s06():
             b.location.y = b['y0'] + dy
             b.rotation_euler = (math.radians(0.8 * math.sin(f * 0.21 + b['y0'])), math.radians(1.2 * math.sin(f * 0.17 + b['y0'] * 0.3)), 0)
         # missile progress (metres along the curve), launched from the moving boat — curve parented offset
-        mis.location.y = 40 * SP
+        if state['o'] is not None:
+            me_ = state['o'].data; bpy.data.objects.remove(state['o']); bpy.data.meshes.remove(me_); state['o'] = None
         if f >= 40:
             s_ = (f - 40) * 2.5 + 0.5 * 0.35 * (f - 40) ** 2
-            setv('styxp', s_)
+            s0 = max(0.0, s_ - 170.0); s1 = max(s_, s0 + 0.6)
+            o_ = curve_obj('styx', [arc(v) for v in np.linspace(s0, s1, 48)], 0.2, smat, sides=8)
+            o_.location.y = 40 * SP; state['o'] = o_
+            setv('styxp', s1 - s0)          # head at the end of the sub-tube; u * Lsub = metres
+            umul[0].inputs[1].default_value = s1 - s0
             i = int(np.searchsorted(lens, s_)); i = min(i, len(mp) - 1)
             ml.location = mp[i] + Vector((0, 40 * SP, 0)); ml.data.energy = 2.0e5 * (1.0 if f > 41 else 0.5)
         else:
             setv('styxp', -1.0); ml.data.energy = 0.0
-        cam = Vector((24.0, 70.0 + 0.45 * dy, 1.6)).lerp(Vector((21.0, 70.0 + 0.45 * dy, 2.0)), u)
-        tg = Vector((-2.0, -20.0 + dy, 5.0)).lerp(Vector((-3.0, 20.0 + dy, 14.0)), ease(clamp((f - 38) / 40.0)))
+        cam = Vector((24.0, 70.0 + 0.85 * dy, 1.6)).lerp(Vector((21.0, 66.0 + 0.85 * dy, 2.0)), u)
+        tg = Vector((-2.0, -20.0 + dy, 5.0)).lerp(Vector((-3.0, -18.0 + dy, 8.0)), ease(clamp((f - 36) / 44.0)))
         look(c, cam, tg)
     UPD = upd
 
@@ -4330,10 +4341,13 @@ def sh_s07():
     Lk = point('Lkh', (0, 0, 0), 9.0e4, (1.0, 0.45, 0.15), r=4.0); Lk.parent = dpiv; Lk.location = (0, 0, 14.0)
     # Karachi: Kemari oil tanks burning on the horizon
     tk_fires = []
-    for i, (x, y) in enumerate(((-260, 1300), (-120, 1380), (40, 1330), (180, 1420), (320, 1360))):
+    OIL = [(-260, 1300, 1.0, 380, 95, 30), (-150, 1390, 0.7, 260, 70, 24), (40, 1330, 1.25, 460, 120, 36), (150, 1440, 0.55, 220, 60, 20),
+           (320, 1360, 0.9, 340, 85, 28)]
+    for i, (x, y, k, sh_, sr_, lean) in enumerate(OIL):
         t_ = prop(f'oil{i}', 'tanks', loc=(x, y, 0), rot=(0, 0, i * 37), sc=1.6)
-        tk_fires.append(fire(f'oilf{i}', (x, y, 14.0), r=14.0, h=40.0, strength=12.0, smoke_h=320.0, smoke_r=90.0, smoke_dens=0.5, seed=20 + i, light=0, cone=0.35))
-    Lc = point('Lkar', (0, 1300, 60), 3.0e7, (1.0, 0.42, 0.12), r=40.0)
+        tk_fires.append(fire(f'oilf{i}', (x, y, 14.0), r=14.0 * k ** 0.5, h=40.0 * k, strength=12.0, smoke_h=sh_, smoke_r=sr_, smoke_dens=0.45 + 0.1 * (i % 2),
+                             seed=20 + i * 7.3, light=0, cone=0.22 + 0.04 * i, smoke_tilt=(math.radians(-6 + 3 * i), math.radians(lean), 0)))
+    Lc = point('Lkar', (0, 1300, 60), 1.4e7, (1.0, 0.42, 0.12), r=40.0)
     land = tex_mat('kland', 'sand_01', 0.05, tint=(0.25, 0.22, 0.2))
     plane('karachi_shore', 3000, 800, (0, 1700, 0.6), mat=land)
     for i in range(60):
