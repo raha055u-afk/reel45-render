@@ -3615,11 +3615,23 @@ def coal_core(loc):
         cyl(f'core{i}', 0.035, h, (loc[0], loc[1], z + h / 2), m, 32); z += h
 
 
+def lump_mat():
+    if 'lumpm' in _MC: return _MC['lumpm']
+    m = tex_mat('lumpm', 'dark_rock', 6.0, tint=(0.05, 0.048, 0.046), rough_mul=0.55, nrm=0.6, sat=0.1, val=0.32)
+    p = _principled(m); p.inputs['Specular IOR Level'].default_value = 0.55
+    m['smart_done'] = 1; _MC['lumpm'] = m
+    return m
+
+
 def sh_s07():
     global UPD
     E = table_scene()
-    lump = rock_lump('lump', 0.06, 4, coal_mat('lumpc', 0.25, (0.06, 0.058, 0.056), 0.78), 5, 0.22, sharp=False)
-    lump.location = (0.0, 0.0, 0.86); lump.scale = (1.2, 1.0, 0.85)
+    lump = recenter(rock_lump('lump', 0.06, 4, lump_mat(), 5, 0.22, sharp=False))
+    lump.location = (0.0, 0.0, 0.846); lump.scale = (1.2, 1.0, 0.85)
+    bpy.context.view_layer.update()
+    ev = lump.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    bb = [ev.matrix_world @ Vector(c) for c in ev.bound_box]; lc = sum(bb, Vector()) / 8.0
+    print('DBG lump', tuple(lc), tuple(lump.dimensions))
     coal_core((0.22, 0.12, 0.81))
     rim = area('lrim', (0.4, 0.5, 1.1), (0, 0, 0.86), 25.0, (1.0, 0.75, 0.5), 0.4)
     cam = camera(60, (0.01, 100)); dof(cam, 0.4, 2.2)
@@ -3627,8 +3639,8 @@ def sh_s07():
     def upd(fr):
         t = tfr(fr)
         a = math.radians(-70 + 30 * t / 2.9)
-        campath(cam, t, [(0, (0.42 * math.cos(math.radians(-70)), 0.42 * math.sin(math.radians(-70)), 1.0), (0.03, 0.02, 0.87)),
-                         (2.9, (0.36 * math.cos(math.radians(-40)), 0.36 * math.sin(math.radians(-40)), 0.96), (0.05, 0.03, 0.87))])
+        campath(cam, t, [(0, (0.62 * math.cos(math.radians(-70)), 0.62 * math.sin(math.radians(-70)), 1.02), (-0.005, 0.0, 0.855)),
+                         (2.9, (0.52 * math.cos(math.radians(-40)), 0.52 * math.sin(math.radians(-40)), 0.98), (0.01, 0.01, 0.855))])
         rim.data.energy = 25.0 + 60.0 * ramp(t, tj, tj + 0.6)
     UPD = upd
 
@@ -3636,8 +3648,8 @@ def sh_s07():
 def sh_s08():
     global UPD
     E = table_scene()
-    lump = rock_lump('lump', 0.06, 4, coal_mat('lumpc', 0.25, (0.06, 0.058, 0.056), 0.78), 5, 0.22, sharp=False)
-    lump.location = (0.0, 0.0, 0.86); lump.scale = (1.2, 1.0, 0.85)
+    lump = recenter(rock_lump('lump', 0.06, 4, lump_mat(), 5, 0.22, sharp=False))
+    lump.location = (0.0, 0.0, 0.846); lump.scale = (1.2, 1.0, 0.85)
     gm = gas_mat('gas8', 0.0); g = vol_obj('gas8o', (0, 0, 0.92), (0.11, 0.1, 0.12), gm)
     gl = point('gasglow', (0.0, -0.05, 0.9), 0.0, (0.35, 0.75, 1.0), 0.05)
     mol = ch4('mol', (0.0, 0.0, 1.05), 0.02)
@@ -3928,43 +3940,77 @@ def cut_scene(L=140.0):
     return E
 
 
+def mine_path(E, depth=34.0):
+    P = [Vector((E['segs'][0][0][0], -0.12, E['segs'][0][0][1]))]
+    for (xa, za), (xb, zb) in E['segs']: P.append(Vector((xb, -0.12, zb)))
+    P.append(Vector((P[-1].x + (8.0 if P[-1].x < 0 else -8.0), -0.12, -depth - 0.4)))
+    L = [0.0]
+    for k in range(1, len(P)): L.append(L[-1] + (P[k] - P[k - 1]).length)
+    def at(u):
+        d = max(0.0, min(1.0, u)) * L[-1]
+        for k in range(1, len(P)):
+            if d <= L[k] or k == len(P) - 1:
+                f = (d - L[k - 1]) / max(1e-6, L[k] - L[k - 1]); return P[k - 1].lerp(P[k], min(1.0, f))
+    return at
+
+
+def path_pieces(name, at, n, rad, mat):
+    out = []
+    for k in range(n):
+        a, b = at(k / n), at((k + 1) / n)
+        o = curve_obj(f'{name}{k}', [tuple(a), tuple(b)], rad, mat, sides=8); out.append((o, (k + 0.5) / n))
+    return out
+
+
+def earth_quiet(E):
+    E['gauge'].scale = (1, 1, 0.001)
+    bpy.data.objects['esurf2'].hide_render = True
+
+
 def sh_s22():
     global UPD
-    E = cut_scene()
-    gm = glow_mat('NOEM_wave', (1.0, 0.5, 0.15), 18.0)
-    wv = recenter(box('wave', (GW - 0.2, 0.25, GH_ - 0.2), (-0.8, 120, 1.4), gm))
-    fm = vol_mat('waveV', (0.3, 0.25, 0.2), 2.0, 1.4, 0.4, 0.3, absorb=(0.06, 0.05, 0.04))
-    wd = vol_obj('waveD', (-0.8, 125, 1.3), (1.8, 6.0, 1.3), fm)
-    wl = point('waveL', (-0.5, 120, 1.4), 9000.0, (1.0, 0.5, 0.15), 0.5)
-    cam = camera(24, (0.1, 800))
+    E = earth_section(); earth_quiet(E); at = mine_path(E)
+    gm = glow_mat('NOEM_wave', (1.0, 0.45, 0.12), 30.0)
+    tm_ = glow_mat('NOEM_wtrail', (1.0, 0.3, 0.06), 9.0)
+    tr = path_pieces('wtr', at, 70, 0.24, tm_)
+    hd = sph('wavehead', 0.55, (0, 0, 0), gm, 2)
+    wl = nv_point('waveL', (0, -1.5, 0), 2500.0, (1.0, 0.5, 0.18), 0.6)
+    pf = nv_point('puffL', (-10.6, -1.5, 0.6), 0.0, (1.0, 0.55, 0.2), 1.5)
+    cam = camera(30, (0.1, 2000))
+    t3 = W('S22', 62.17)
     def upd(fr):
         t = tfr(fr)
-        u = ramp(t, 0.1, 2.2); y = 125.0 - 128.0 * u
-        wv.location.y = y; wd.location.y = y + 6.0; wl.location.y = y + 0.4
-        vset('waveV', W=t)
-        campath(cam, t, [(0, (5.5, -5.0, 3.4), (-0.5, 30.0, 0.6)), (2.2, (5.2, -8.0, 3.2), (-0.5, 24.0, 0.8))], focus=False)
+        u = 1.0 - ease(ramp(t, 0.15, 2.0))
+        p = at(u); hd.location = p; wl.location = (p.x, -1.6, p.z)
+        hd.scale = (1, 1, 1) if t < 2.05 else (0.001,) * 3
+        for o, uu in tr: o.scale = (1, 1, 1) if (uu >= u and uu <= u + 0.35) else (0.001,) * 3
+        wl.data.energy = 2500.0 if t < 2.05 else 0.0
+        pf.data.energy = 6000.0 * math.exp(-max(0.0, t - 2.0) * 2.5) if t >= 1.95 else 0.0
+        zt = at(1.0 - ease(ramp(t - 0.25, 0.15, 2.0))).z * 0.8 - 3.0
+        look(cam, Vector((7.0 - 2.0 * t, -40.0, zt + 4.0)), Vector((0.0, 0.0, zt)))
     UPD = upd
 
 
 def sh_s28():
     global UPD
-    E = cut_scene()
-    gm = glow_mat('NOEM_prog', (0.2, 1.0, 0.45), 10.0)
-    pr = link(bpy.data.objects.new('prog', None)); pr.location = (-0.8, -6.0, 0.08)
-    pb = box('progb', (0.12, 1.0, 0.06), (0, 0.5, 0), gm); pb.parent = pr
-    st = []
-    bm_ = wood_mat('brat', (0.55, 0.45, 0.3), 1.0)
-    for k in range(10):
-        y = 4.0 + 12.5 * k
-        b = box(f'stp{k}', (0.06, 0.08, 2.4), (-1.0, y, 1.2), bm_); b.scale = (1, 1, 0.001); st.append((b, y))
-    cam = camera(24, (0.1, 800))
-    t3 = W('S28', 82.38)
+    E = earth_section(); earth_quiet(E); at = mine_path(E)
+    gm = glow_mat('NOEM_prog', (0.25, 1.0, 0.5), 10.0)
+    tr = path_pieces('prg', at, 80, 0.23, gm)
+    bm_ = glow_mat('NOEM_stopm', (1.0, 0.85, 0.5), 6.0)
+    st_ = []
+    for k in range(12):
+        u = (k + 1) / 13.0; q = at(u)
+        b = box(f'stp{k}', (0.12, 0.08, 0.75), (0, 0, 0), bm_); b.location = (q.x, -0.2, q.z + 0.1); b.scale = (1, 1, 0.001); st_.append((b, u))
+    tip = sph('progtip', 0.5, (0, 0, 0), gm, 2)
+    cam = camera(30, (0.1, 2000))
     def upd(fr):
         t = tfr(fr)
-        u = ramp(t, 0.0, 2.3); y = 125.0 * u
-        pr.scale = (1, max(0.001, y + 6.0), 1)
-        for b, yy in st: b.scale = (1, 1, 1.0 if yy < y else 0.001)
-        campath(cam, t, [(0, (5.5, -8.0, 3.2), (-0.5, 24.0, 0.6)), (2.3, (5.2, -5.0, 3.4), (-0.5, 32.0, 0.6))], focus=False)
+        u = ease(ramp(t, 0.0, 1.95)) * 0.97
+        for o, uu in tr: o.scale = (1, 1, 1) if uu <= u else (0.001,) * 3
+        for b, uu in st_: b.scale = (1, 1, 1.0 if uu <= u else 0.001)
+        tip.location = at(u)
+        zt = at(ease(ramp(t - 0.25, 0.0, 1.95)) * 0.97).z * 0.8 - 3.0
+        look(cam, Vector((-7.0 + 2.0 * t, -40.0, zt + 4.0)), Vector((0.0, 0.0, zt)))
     UPD = upd
 
 
