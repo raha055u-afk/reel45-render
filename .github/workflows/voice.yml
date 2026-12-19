@@ -3,10 +3,14 @@ on:
   workflow_dispatch:
     inputs:
       tag: {required: true}
-      ref: {required: false, default: ''}
+      ref: {required: false, default: 'A'}
+      n: {required: false, default: '1'}
 jobs:
   tts:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        k: ${{ fromJSON(format('[{0}]', inputs.n == '1' && '0' || inputs.n == '4' && '0,1,2,3' || inputs.n == '6' && '0,1,2,3,4,5' || '0,1,2,3,4,5,6,7')) }}
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
@@ -19,6 +23,6 @@ jobs:
           pip install -q git+https://github.com/ai4bharat/IndicF5.git transformers==4.50.0 soundfile
           pip install -q --force-reinstall --no-deps torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
           python -c "import torch,torchaudio;print(torch.__version__,torchaudio.__version__)"
-      - run: set -o pipefail; cd voice && REF="${{ inputs.ref }}" python clone.py 2>&1 | grep -v Warning | tail -40
+      - run: set -o pipefail; cd voice && REF="${{ inputs.ref }}" K=${{ matrix.k }} N=${{ inputs.n }} python clone.py 2>&1 | grep -v Warning | tail -40
       - uses: actions/upload-artifact@v4
-        with: {name: "${{ inputs.tag }}_out", path: voice/out}
+        with: {name: "${{ inputs.tag }}_out${{ matrix.k }}", path: voice/out}
