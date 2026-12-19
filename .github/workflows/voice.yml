@@ -1,0 +1,23 @@
+name: voice
+on:
+  workflow_dispatch:
+    inputs:
+      tag: {required: true}
+      ref: {required: false, default: ''}
+jobs:
+  tts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with: {sparse-checkout: voice}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.10'}
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg
+      - run: |
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q git+https://github.com/ai4bharat/IndicF5.git transformers==4.50.0 soundfile
+          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+      - run: cd voice && REF="${{ inputs.ref }}" python clone.py 2>&1 | grep -v Warning | tail -40
+      - uses: actions/upload-artifact@v4
+        with: {name: "${{ inputs.tag }}_out", path: voice/out}
