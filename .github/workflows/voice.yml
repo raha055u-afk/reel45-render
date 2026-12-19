@@ -15,9 +15,10 @@ jobs:
         with: {python-version: '3.10'}
       - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg
       - run: |
-          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install -q torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
           pip install -q git+https://github.com/ai4bharat/IndicF5.git transformers==4.50.0 soundfile
-          pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-      - run: cd voice && REF="${{ inputs.ref }}" python clone.py 2>&1 | grep -v Warning | tail -40
+          pip install -q --force-reinstall --no-deps torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          python -c "import torch,torchaudio;print(torch.__version__,torchaudio.__version__)"
+      - run: set -o pipefail; cd voice && REF="${{ inputs.ref }}" python clone.py 2>&1 | grep -v Warning | tail -40
       - uses: actions/upload-artifact@v4
         with: {name: "${{ inputs.tag }}_out", path: voice/out}
